@@ -1,0 +1,21 @@
+/* The pin dropped by the coordinate search, and the coordinates written above it. */
+.geodraft-search-pin {
+  background: none;
+  border: 0;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+}
+.leaflet-tooltip.geodraft-search-pin-label {
+  padding: 1px 6px;
+  border: 1px solid #667682;
+  border-radius: 3px;
+  background: #fff;
+  color: #152534;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: none;
+  pointer-events: none;
+}
+.leaflet-tooltip.geodraft-search-pin-label::before {
+  display: none;
+}

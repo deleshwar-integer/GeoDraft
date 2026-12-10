@@ -1,0 +1,155 @@
+# GeoDraft Workbench
+
+A drafting workspace for engineers, built on the sibling `automation_tool` Python engine. The NBC project supplied the workflow, the layer palette and the polyline editing controls. The look is the production HR portal's (`../web`): its design tokens with light and dark themes, collapsible sidebar, page header and form components.
+
+The workflow has three steps and a report page, one tab each:
+
+1. **Extract.** Two tabs split the step. **Extraction** holds everything one extraction needs, top to bottom: optionally scan a field GeoPackage first (see [Field measurements](#field-measurements)), give the DA (design area) boundary as corners, a drawing or a GeoJSON file, set the CAD base point and the AutoCAD coordinate system and drawing unit, then run Stage 1 to pull the roads inside it. **Runs** opens a finished run by its ID. See [The Extract tabs](#the-extract-tabs).
+2. **Edit.** Reshape the extracted road lines by hand: select, drag points, add bends, cut, delete, and draw new straight, smooth or arc lines. Undo and redo cover every change. Edits autosave in the browser until they are exported.
+3. **Export.** Send the edited lines to the engine, which writes the final DXF or CAD package in the run's coordinate system and units.
+4. **Report.** Read what the engine measured, flagged and validated for the open run: headline counts, source coverage, CAD validation checks, review flags and a filterable road table. The map stays mounted behind it, so the view and your edits are still there when you return.
+
+## Code layout
+
+The React app is organised by feature, not by MVC layer. Each feature module owns its components, state, hooks and library code, and exposes a small public API through its `index.ts`. Each component lives in its own folder (`Name/Name.tsx` plus `index.ts`).
+
+```text
+src/
+  app/            App shell: providers, theme, sidebar navigation, page header, tool panel, map workbench, footer, workflow-step hook
+  shared/         Code with no feature knowledge: ui/ primitives (portal components), lib/ (geo math, http, cn), types/
+  styles/         Tailwind entry (index.css), the portal's design tokens and sidebar styles (tokens.css)
+  modules/
+    map/          Leaflet map, basemaps, toolbar, useMap
+    boundary/     DA boundary (file parsing, drawing on the map, picker) and the CAD base point (fields, map marker, pick on map)
+    field/        Field GeoPackage scan: upload and progress, estimated road edges on the map, suggested locations that fill the DA and base point
+    cad/          AutoCAD settings: coordinate-system search and suggestions, drawing unit, projection preview
+    run/          Starting and polling engine runs (street network, data source), opening saved runs, status and stage progress
+    report/       Run report page: view model over the engine's report.json and road_measurements.json
+    layers/       Layer catalogue, visibility state, layer panel, overlays
+    viewport-clip/  Worker that clips mapped roads to the visible area (Rust/WASM or TypeScript)
+    editor/       Editable road lines: pure document model, reducer with undo/redo, map tools, handles, autosave
+    export/       Manual-draft export to the engine
+```
+
+Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `export` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`. Only the hooks, components, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
+
+Styling uses Tailwind CSS v4 and the HR portal's design system, so the two products read as one.
+
+- `src/styles/tokens.css` is copied unchanged from the portal's `web/src/styles/tokens.css` (the token, light and dark theme and base rules, plus its tooltip and sidebar blocks). Change the look in the portal first, then copy the file again.
+- `src/styles/portal-components.css` holds the portal's GlowCard and menu-highlight rules, also copied unchanged. Copy it again when the portal changes them.
+- `src/styles/index.css` imports both and keeps the workbench's older colour names (`bg-panel`, `text-muted`, `border-edge`, `bg-accent` and so on) as aliases of the portal tokens, so every module follows the theme. New code should use the portal tokens directly (`bg-surface-0`, `text-surface-500`, `bg-brand-600`, `text-error`).
+- `src/shared/ui` holds the portal's components. Most are ported from `../web/src/components/ui` with the same names, classes and props, so portal code can be copied across: Button, Input (also exported as `TextInput`), Textarea, Label, Select (Radix: `SelectTrigger`, `SelectContent`, `SelectItem` and so on), `SelectField` (a Select that takes native `<option>` children and an `onChange` event), Combobox (one choice with a search box), MultiSelect and CheckboxList (several choices), Checkbox (Radix, with an indeterminate state), SegmentedTabs (the portal's pill tab bar, plus an icon-over-label "underline" look), Popover, MenuList (the gliding highlight), FileInput (`link` or `button` variant), GlowCard (the edge-lit card), Section (a collapsible titled card), Card, Badge, Tooltip, Dialog, Progress, Skeleton, Table, SearchInput and Notice. Button variants are `default`, `secondary`, `outline`, `ghost`, `destructive`, `success`, `warning` and `info`. Left out because they need pieces this app does not have: SpecularButton (WebGL), `SelectField`'s `specular` option, the glass `Input` variant, and the HR-specific cards and festive widgets.
+- Workbench additions on top of the portal set (`SegmentedTabs` and `Section` are rebuilt from the portal's `SegmentedTabs` and the `CollapsibleSection` card of its employee form, minus the HR-only parts): `CheckboxField` (a labelled Radix checkbox, with an optional colour swatch), `Field` (caption and hint around one control; pass `group` when the control brings its own label, because labels cannot nest), `Hint`, `ConfirmDialog` and `Spinner`.
+- Tooltips use `Tooltip`, never the `title` attribute. For a button that can be disabled use `Hint`, because a disabled button reports no hover and the tooltip has to hang on a wrapper. Destructive steps use `ConfirmDialog` instead of `window.confirm`.
+- The theme (light, dark or follow the OS) is chosen in the sidebar footer and saved in the browser under `geodraft-theme`. `Ctrl+B` folds the sidebar.
+
+The Fastify server groups files by feature. The runs module owns its controller, response view, and contracts. Its HTTP engine client and local artifact store implement separate interfaces, so either can be replaced without editing the controller. The plats module (field GeoPackage scans) follows the same shape: controller, response view, contracts and an engine client. So do the crs module (catalogue search, suggestions for a boundary, projection preview) and the boundary module (checking a boundary the way an extraction would read it). The workbench module serves static files. Code every feature shares lives outside the feature modules, in `server/http/`: the request guard, `EngineClient` (the one HTTP client for the Python engine, with its timeouts) and the reply helpers. `server/app.ts` composes the modules and `server.ts` starts the listener.
+
+### The Extract tabs
+
+The Extract step's sidebar is a `SegmentedTabs` bar over two panels, each tab an icon with its label (beside it in the compact size the sidebar uses, above it in the larger one) and a line sliding under the chosen one (`variant="underline"`; the portal's rounded pill look is `variant="pill"`, the default). Each panel holds `Section` cards: a titled card with a chevron header whose body folds shut. A new feature goes in as a new `Section` in the tab it belongs to, or as a new tab in `modules/run/components/ExtractPanel`.
+
+| Tab | Sections |
+| --- | --- |
+| Extraction | Field measurements, Extraction settings, AutoCAD coordinate settings, Run extraction |
+| Runs | Open a finished run, Run status |
+
+Both panels stay mounted and the inactive ones are hidden, and a folded `Section` keeps its body mounted too, so a chosen file or a half-typed base point is still there when you come back. Leaving the Extraction tab ends drawing the DA and picking the base point, so a map click never edits something you can no longer see. The tab you were on is remembered while you visit the other steps. The bar follows the keyboard conventions for tabs: Left and Right arrows, Home and End.
+
+The whole tool column (this step's tabs and cards, the Edit and Export panels) is a quarter smaller than the portal's density. `ToolPanel` puts the `tool-panel-compact` class on its `<aside>`, and `src/styles/index.css` redefines Tailwind's `--spacing` (0.75x), the `--text-*` sizes (about 0.87x, so type stays readable) and the radii for everything inside it. Every box, gap and control height follows, so the next control added needs no sizes of its own. Two rules keep that working: use theme sizes (`text-xs`, `text-2xs`, `text-label`) rather than an arbitrary `text-[13px]`, which would not scale, and expect Radix popovers and tooltips to keep the full size, because they render in a portal outside the column. The tab bar pins its own spacing unit so it stays at its compact size. To change the density, change those variables in one place.
+
+The footer is the portal's `AppFooter`: a 32px bar under the sidebar and the page with "Design & Developed by Integer" on the right. Its left slot is filled through `FooterActions`, which renders its children into the footer from anywhere in the React tree (the portal does the same for its Issues and Tour menus). The workbench puts the open run's state there (`FooterRunStatus`).
+
+### Field measurements
+
+The Field measurements card (the top of the Extraction tab) holds a field survey, the same flow as the engine's own page on port 8000. Choose the survey GeoPackage and its unit (international feet, US survey feet or metres), optionally name the layer when the file holds more than one, then choose **Scan and preview road lines**. The map shows the field points and the ROW and BOC edges the engine estimates from their widths (dashed lines are estimates), and the panel says how much of the survey they cover. A GeoPackage is all the scan needs; plat PDFs are not part of the workbench.
+
+After a scan, **Project location from field data** offers the whole survey or one road. Choosing one fills the DA with a padded rectangle around it, puts the CAD base point on the field point nearest the middle, and sends the survey with the extraction (`plat_run`) so the engine adds its ROW, BOC and EOC layers. The extraction waits for a choice, because skipping it would leave the survey out without saying so. **Use my own DA without this upload** leaves it out on purpose. The drawing unit follows the survey's unit.
+
+The CAD base point is two WGS84 fields, a **Pick on map** button and **Center map on base point**. Blank fields leave the choice to the engine. A half-filled or out-of-range pair blocks the extraction, because dropping it would move the drawing's origin without warning.
+
+```text
+Browser ── POST /api/plats/upload (multipart, up to 32 MiB, X-Plat-Upload-Id) ──> Fastify ──> engine POST /api/plats/upload
+        ── GET  /api/plats/progress/:id  (polled while the upload is open)    ──> Fastify ──> engine GET  /api/plats/progress/:id
+        ── GET  /api/plats/:id/files/map.geojson                             ──> Fastify ──> engine GET  /plat-runs/:id/map.geojson
+```
+
+Fastify passes the multipart body to the engine untouched and waits up to 10 minutes for the answer (other calls wait 30 seconds). It rewrites the engine's `/plat-runs/...` links to `/api/plats/<id>/files/<name>`, adds the scan's `id`, and serves only `map.geojson`. Upload and progress IDs are 32 lowercase hex characters, the same shape as run IDs. The engine runs one upload at a time and answers 409 to a second.
+
+Still parked for a later step: uploading a JPG or PNG with coordinates as the boundary, Stage 2 refinement and BOC alignment, and measuring and redrafting stations.
+
+### Extraction settings
+
+The **Extraction** tab holds everything the engine needs for Stage 1.
+
+- **Project boundary** is either **Draw or enter DA corners** or **Upload GeoJSON**. The corner box takes one `longitude, latitude` pair per line in perimeter order (at least three; a last line that repeats the first is dropped). Drawing on the map fills the box, and so does choosing a field location; typing in it redraws the outline. A bad line is named when you leave the box. **Preview DA boundary** asks the engine to read the boundary the way an extraction will (`POST /api/boundary/preview`) and zooms the map to it. Switching to the file option drops the corner boundary until a file is chosen, and switching back restores what was typed.
+- **AutoCAD coordinate settings** pick the coordinate system and drawing unit the DXF is written in. **Search coordinate systems** looks up a name or code (`POST /api/crs/search`, up to 160 characters), such as `utm 43n` or `EPSG:3435`. Choosing a field location also asks the engine for systems that cover it (`POST /api/crs/suggest`), sets the drawing unit to the survey's unit and resets the system to **Automatic from project location**. Choosing a system whose unit is known fills the drawing unit while it is still on Automatic. **Preview coordinate system** (`POST /api/crs`) shows the chosen system, the WCS base point, the drawing unit and INSUNITS code, true north and the engine's warnings; changing the boundary, base point, system or unit clears it.
+- **Run extraction** takes the **Street network** (all mapped ways, public ways, driving, driving and service roads, walking or cycling), whether to estimate missing road widths for preliminary edges, and then **Run Stage 1** (OpenStreetMap) or **Run Stage 1 with Overture**. Both are off until there is a boundary, a valid base point and, after a scan, a location choice, and the button's tooltip says which is missing.
+
+While an extraction runs, the progress bar follows the engine's `[n/5]` stage lines from its progress log. The log only marks stage starts, so the bar shows which stage is running (the running stage counts as half done), not a true percentage.
+
+### Editing and export
+
+Manual lines go on the `observed_road_edges` layer (CAD layer `OBSERVED_ROAD_EDGES`). The editable layers are `road_left_edges`, `road_right_edges`, `road_centerlines` and `observed_road_edges`.
+
+`GET /api/runs/:id/report` returns `{ report, measurements }`, the engine's `report.json` and `road_measurements.json` for a saved run (404 until the run has written a report). The Fastify server reads them from the run folder; they are not in the file allowlist and are not offered as downloads. The report page builds its view from them in `modules/report/lib/report-model.ts`, which tolerates missing fields.
+
+`POST /api/runs/:id/manual-draft` takes `{ "layers": { <layer>: <GeoJSON FeatureCollection of LineStrings in WGS84> }, "format": "zip" | "dxf" }` and returns the file. The engine rebuilds the drawing from the saved run with the edited layers swapped in and does not change the saved run. Road surfaces, junctions, dimensions, drafting points and review flags are calculated from the original edges, so a manual draft leaves them out. The package's `manual_draft.json` lists what was left out.
+
+Unexported edits are kept in the browser's local storage under `geodraft:draft:<run id>` and offered back when the run is reopened. They are not stored on the server.
+
+## Develop together
+
+From this folder, run:
+
+```powershell
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173. This command starts Vite with browser hot reload, Fastify with server watch mode on port 4173, and the existing Python engine on port 8000. Vite forwards `/api/*` requests to Fastify. Ctrl+C stops the development processes.
+
+The Python engine uses the existing `automation_tool/.venv`. Set `GEODRAFT_PYTHON` to an absolute interpreter path if yours lives elsewhere. To work component by component, use `npm run dev:web`, `npm run dev:api`, or `npm run dev:engine` in separate terminals.
+
+Run `npm run build:wasm` once to enable the Rust worker, or rerun it after changing Rust code. The build needs Rust with the `wasm32-unknown-unknown` target. The TypeScript worker runs when the WASM asset is unavailable.
+
+## Deploy web and API separately
+
+```text
+Browser / WebView → HTTPS ingress
+                     ├── /, /assets/*, /geometry/* → React static deployment
+                     └── /api/*                    → Fastify API → Python engine
+```
+
+1. **Web:** Run `npm ci`, `npm run build:wasm`, and `npm run build:web`. Publish the contents of `dist/` at the root of a static site. Serve `.wasm` as `application/wasm`. The browser uses relative `/api` URLs, so the same build can move between environments.
+2. **API:** Deploy the workbench source with Node 24+, run `npm ci --omit=dev` and `npm run start:api`. API-only mode works without `dist/`. Run `npm run check:api` in CI after a full `npm ci`. The service provides `/health` internally.
+3. **Ingress:** Route `/api/*` to Fastify while keeping the path and original `Host` header. Route web files to the static host. Use one public HTTPS origin, such as `https://geodraft.example.com`, and set `GEODRAFT_WEB_ORIGIN` to that value for Fastify.
+4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ.
+
+Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (default `127.0.0.1:4173`). Set the host to the private service interface if ingress runs on a different machine. Put shared internal deployments behind authenticated ingress. Per-job authorization and durable run orchestration are still pending.
+
+## Run the bundled build locally
+
+Start the Python engine with `npm run dev:engine` in one terminal. In another, run `npm run build` and `npm start`, then open http://127.0.0.1:4173. Fastify serves both the compiled web files and the API in this mode.
+
+Upload a WGS84 GeoJSON boundary or draw one on the map, set the AutoCAD coordinate system and units, then run Stage 1. Or enter a completed run ID.
+
+The Satellite basemap uses Esri World Imagery by default. Check that its terms cover your use, or set `VITE_SATELLITE_TILE_URL` (and `VITE_SATELLITE_ATTRIBUTION`) at build time to use a licensed provider.
+
+## Tests
+
+```powershell
+npm test
+```
+
+This runs the Vitest suite for the geometry helpers, curve smoothing, document operations, feature conversion, the editor reducer, the report view model, the engine-progress parser, the field, base point, DA corner and CAD helpers, and the Fastify controllers (runs excluded) driven with a fake engine. Run it from PowerShell or a regular terminal. In Git Bash on Windows, Vitest's default worker pools can fail to start.
+
+The engine's export has its own tests: from `automation_tool`, run `.venv\Scripts\python.exe -m pytest tests/cad`.
+
+## Rust benchmark
+
+The browser worker clips mapped roads to the viewport for display. Python computes export geometry and resolves projections.
+
+Run `npm run bench` to compare Rust/WASM and TypeScript on 100,000 synthetic segments. Pass a saved road layer with `npm run bench -- path/to/roads.geojson` to compare both kernels on an existing engine run. The benchmark checks coordinate parity and includes buffer copies. Browser rendering and worker round-trip are separate measurements.
+
+GeoPandas/Shapely clipping, pyproj geodesy, and OpenCV/NumPy imagery already call compiled native code. Profile a real workload and check output parity before migrating those operations.

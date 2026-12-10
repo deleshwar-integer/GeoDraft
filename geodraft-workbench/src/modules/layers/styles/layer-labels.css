@@ -1,0 +1,19 @@
+/* Text beside a feature on the dimension layers. Hidden when zoomed out, where the labels would run together. */
+.leaflet-tooltip.layer-label {
+  padding: 1px 5px;
+  border: 1px solid #667682;
+  border-radius: 3px;
+  background: #fff;
+  color: #152534;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: none;
+  pointer-events: none;
+}
+.leaflet-tooltip.layer-label::before {
+  display: none;
+}
+.layer-labels-hidden .leaflet-tooltip.layer-label {
+  display: none;
+}

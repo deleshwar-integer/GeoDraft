@@ -1,0 +1,26 @@
+import type { EngineClient } from '../../http/engine-client.ts';
+import type { RunEngine } from './run-contracts.ts';
+
+export class HttpRunEngine implements RunEngine {
+  private readonly client: EngineClient;
+
+  constructor(client: EngineClient) {
+    this.client = client;
+  }
+
+  getStatus(id: string) {
+    return this.client.text('/api/runs/' + encodeURIComponent(id));
+  }
+
+  start(body: object) {
+    return this.client.postJson('/api/runs', body);
+  }
+
+  exportDraft(id: string, body: object) {
+    return this.client.file('/api/runs/' + encodeURIComponent(id) + '/manual-draft', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+}

@@ -1,0 +1,26 @@
+import type { FeatureCollection } from 'geojson';
+import { ApiError, errorMessage } from '../../../shared/lib/http';
+
+export type DraftFormat = 'zip' | 'dxf';
+
+export interface ExportedFile {
+  blob: Blob;
+  filename: string;
+}
+
+/** Ask the engine to write the CAD file for a run with the engineer's edited road lines. */
+export async function exportManualDraft(
+  runId: string,
+  layers: Record<string, FeatureCollection>,
+  format: DraftFormat,
+): Promise<ExportedFile> {
+  const response = await fetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ layers, format }),
+  });
+  if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
+  const filename = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1]
+    ?? `da_drafting_manual.${format}`;
+  return { blob: await response.blob(), filename };
+}

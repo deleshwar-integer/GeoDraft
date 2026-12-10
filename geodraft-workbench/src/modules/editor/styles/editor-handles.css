@@ -1,0 +1,26 @@
+.gd-vertex {
+  box-sizing: border-box;
+  border: 2px solid #e7eef7;
+  border-radius: 50%;
+  background: #0f1419;
+  cursor: grab;
+}
+.gd-vertex:hover {
+  background: #3d9cf0;
+}
+.gd-vertex--selected,
+.gd-vertex--selected:hover {
+  border-color: #facc15;
+  background: #facc15;
+}
+.gd-midpoint {
+  box-sizing: border-box;
+  border: 1px solid #041018;
+  border-radius: 2px;
+  background: #34d399;
+  opacity: 0.85;
+  cursor: copy;
+}
+.gd-midpoint:hover {
+  opacity: 1;
+}

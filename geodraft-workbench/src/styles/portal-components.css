@@ -1,0 +1,255 @@
+/* Component CSS for the portal's GlowCard and its dropdown menus, copied unchanged from the portal's
+   web/src/styles/tokens.css: the aurora palette and GlowCard layers, then the menu highlight and check-mark pop.
+   tokens.css holds the tokens; this file holds the rules the components in shared/ui read. When the portal changes
+   these blocks, copy them again. */
+
+/* Shared aurora palette. GlowCard's default "aurora" tone and the hover ring
+   below both read these three colors, so a hovered dropdown and a hovered card
+   are lit in the same mix. Identical in light and dark mode. */
+:root {
+  --aurora-1: #c084fc;
+  --aurora-2: #f472b6;
+  --aurora-3: #38bdf8;
+}
+
+/* GlowCard (components/ui/glow-card.tsx) -- an edge-following border light,
+   plus a soft spotlight inside the card that follows the cursor.
+   --gc-edge (0-100: how close the pointer is to the card's nearest edge),
+   --gc-angle (direction from the card's center to the pointer) and
+   --mouse-x / --mouse-y (pointer position inside the card, px) are written by
+   GlowCard on every pointer move / sweep frame via element.style.setProperty
+   -- live pointer position, so they fall under the "JS-driven continuous
+   animation values" exception in CLAUDE.md. Everything else (palette, reach,
+   cone spread, intensity, radius) is a static custom property set per variant
+   by glowCardVariants, read here through var() fallbacks so those utility
+   classes always win. Four decorative layers, all pointer-events: none and
+   painted beneath the card's content (z-index -1 inside the card's own
+   isolated stacking context):
+     ::before           1px mesh-gradient ring, revealed only in a cone that
+                        faces the pointer
+     ::after            faint soft-light tint of the same mesh near that edge
+     .glow-card-light   layered bloom around that stretch of the border
+     .glow-card-spot    interior spotlight under the cursor (hover only) */
+.glow-card {
+  /* 0 until the pointer passes --gc-sensitivity% of the way to an edge, then
+     ramps to 1 at the edge itself. */
+  --gc-on: clamp(0, (var(--gc-edge, 0) - var(--gc-sensitivity, 30)) / (100 - var(--gc-sensitivity, 30)), 1);
+  /* --gc-border (0 when glow="off") scales every border-glow layer at once. */
+  --gc-lit: calc(var(--gc-on) * var(--gc-border, 1));
+  /* Light mode: the saturated palette color (a warm white would vanish on a
+     white card). Dark mode swaps in --gc-hot below. */
+  --gc-glow: var(--gc-c1, #c084fc);
+  --gc-g100: color-mix(in srgb, var(--gc-glow) min(100%, 100% * var(--gc-intensity, 1)), transparent);
+  --gc-g60: color-mix(in srgb, var(--gc-glow) min(100%, 60% * var(--gc-intensity, 1)), transparent);
+  --gc-g50: color-mix(in srgb, var(--gc-glow) min(100%, 50% * var(--gc-intensity, 1)), transparent);
+  --gc-g40: color-mix(in srgb, var(--gc-glow) min(100%, 40% * var(--gc-intensity, 1)), transparent);
+  --gc-g30: color-mix(in srgb, var(--gc-glow) min(100%, 30% * var(--gc-intensity, 1)), transparent);
+  --gc-g20: color-mix(in srgb, var(--gc-glow) min(100%, 20% * var(--gc-intensity, 1)), transparent);
+  --gc-g10: color-mix(in srgb, var(--gc-glow) min(100%, 10% * var(--gc-intensity, 1)), transparent);
+  /* Interior spotlight color: a brand tint in light mode (white would vanish
+     on a white card), white in dark mode, scaled by the spotlight level
+     (--gc-spot-strength). Override per card with
+     className="[--spotlight-color:rgba(255,255,255,0.25)]". */
+  --gc-spot: color-mix(in srgb, var(--color-brand-500) calc(14% * var(--gc-spot-strength, 1)), transparent);
+  /* Seven radial blobs over a base wash -- reads as a colorful mesh along the
+     border rather than one flat color. */
+  --gc-mesh:
+    radial-gradient(at 80% 55%, var(--gc-c1, #c084fc) 0px, transparent 50%),
+    radial-gradient(at 69% 34%, var(--gc-c2, #f472b6) 0px, transparent 50%),
+    radial-gradient(at 8% 6%, var(--gc-c3, #38bdf8) 0px, transparent 50%),
+    radial-gradient(at 41% 38%, var(--gc-c1, #c084fc) 0px, transparent 50%),
+    radial-gradient(at 86% 85%, var(--gc-c2, #f472b6) 0px, transparent 50%),
+    radial-gradient(at 82% 18%, var(--gc-c3, #38bdf8) 0px, transparent 50%),
+    radial-gradient(at 51% 4%, var(--gc-c1, #c084fc) 0px, transparent 50%),
+    linear-gradient(var(--gc-c1, #c084fc) 0 100%);
+  /* Opaque around --gc-angle, feathering to transparent -- only the stretch of
+     perimeter facing the pointer is revealed. */
+  --gc-cone-mask: conic-gradient(
+    from var(--gc-angle, 45deg) at center,
+    #000 calc(var(--gc-cone, 25) * 1%),
+    transparent calc((var(--gc-cone, 25) + 15) * 1%),
+    transparent calc((85 - var(--gc-cone, 25)) * 1%),
+    #000 calc((100 - var(--gc-cone, 25)) * 1%)
+  );
+  /* The bloom gets a much tighter cone (a tenth of the ring's solid span) so
+     the bright spot sits right at the pointer while the colored ring spreads
+     wider around it -- sharing the ring's cone washed the bloom over nearly
+     half the border and drowned out the colors. */
+  --gc-light-mask: conic-gradient(
+    from var(--gc-angle, 45deg) at center,
+    #000 calc(var(--gc-cone, 25) * 0.1%),
+    transparent calc(var(--gc-cone, 25) * 0.4%),
+    transparent calc(100% - var(--gc-cone, 25) * 0.4%),
+    #000 calc(100% - var(--gc-cone, 25) * 0.1%)
+  );
+}
+
+.glow-card::before,
+.glow-card::after,
+.glow-card > .glow-card-light,
+.glow-card > .glow-card-spot {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  transition: opacity 0.25s ease-out;
+}
+
+.glow-card::before {
+  inset: -1px;
+  border: 1px solid transparent;
+  background-image: var(--gc-mesh);
+  background-origin: border-box;
+  /* border-box XOR padding-box leaves just the 1px ring; intersected with the cone. */
+  mask: var(--gc-cone-mask) border-box, linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box;
+  mask-composite: intersect, exclude;
+  opacity: var(--gc-lit);
+}
+
+.glow-card::after {
+  inset: -1px;
+  background-image: var(--gc-mesh);
+  /* cone ∩ (left/right band ∪ top/bottom band): tints only near the lit edge. */
+  mask:
+    var(--gc-cone-mask),
+    linear-gradient(to right, #000, transparent 30% 70%, #000),
+    linear-gradient(to bottom, #000, transparent 30% 70%, #000);
+  mask-composite: intersect, add;
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--gc-lit) * var(--gc-fill, 0.5));
+}
+
+.glow-card > .glow-card-light {
+  inset: calc(-1px - var(--gc-pad, 40px));
+  border-radius: calc(var(--gc-radius, 12px) + var(--gc-pad, 40px));
+  mask: var(--gc-light-mask);
+  opacity: var(--gc-lit);
+}
+.glow-card > .glow-card-light::before {
+  content: "";
+  position: absolute;
+  inset: var(--gc-pad, 40px);
+  border-radius: var(--gc-radius, 12px);
+  box-shadow:
+    inset 0 0 0 1px var(--gc-g100),
+    inset 0 0 1px 0 var(--gc-g60),
+    inset 0 0 3px 0 var(--gc-g50),
+    inset 0 0 6px 0 var(--gc-g40),
+    inset 0 0 15px 0 var(--gc-g30),
+    inset 0 0 25px 2px var(--gc-g20),
+    inset 0 0 50px 2px var(--gc-g10),
+    0 0 1px 0 var(--gc-g60),
+    0 0 3px 0 var(--gc-g50),
+    0 0 6px 0 var(--gc-g40),
+    0 0 15px 0 var(--gc-g30),
+    0 0 25px 2px var(--gc-g20),
+    0 0 50px 2px var(--gc-g10);
+}
+
+/* Interior spotlight -- follows the cursor anywhere inside the card, not just
+   near the edges, and only while hovered (a sweep never lights it). */
+.glow-card > .glow-card-spot {
+  inset: 0;
+  background: radial-gradient(
+    var(--gc-spot-size, 260px) circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    var(--spotlight-color, var(--gc-spot)),
+    transparent
+  );
+  opacity: 0;
+  transition-duration: 0.3s;
+}
+.glow-card[data-glow-pointer]:hover > .glow-card-spot {
+  opacity: 1;
+}
+
+/* Hidden unless the pointer is over a pointer-mode card or a sweep is
+   running; fades out slower than it fades in. */
+.glow-card:not([data-glow-sweeping]):not([data-glow-pointer]:hover)::before,
+.glow-card:not([data-glow-sweeping]):not([data-glow-pointer]:hover)::after,
+.glow-card:not([data-glow-sweeping]):not([data-glow-pointer]:hover) > .glow-card-light {
+  opacity: 0;
+  transition-duration: 0.75s;
+}
+
+/* Touch screens: :hover sticks after a tap, so only a sweep may light it. */
+@media (hover: none) {
+  .glow-card:not([data-glow-sweeping])::before,
+  .glow-card:not([data-glow-sweeping])::after,
+  .glow-card:not([data-glow-sweeping]) > .glow-card-light,
+  .glow-card > .glow-card-spot {
+    opacity: 0;
+  }
+}
+
+/* Dark mode: warm-white hot spot with additive bloom, like a light source,
+   and a white interior spotlight. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .glow-card {
+    --gc-glow: var(--gc-hot, hsl(40deg 80% 80%));
+    --gc-spot: color-mix(in srgb, #ffffff calc(10% * var(--gc-spot-strength, 1)), transparent);
+  }
+  :root:not([data-theme="light"]) .glow-card > .glow-card-light { mix-blend-mode: plus-lighter; }
+}
+:root[data-theme="dark"] .glow-card {
+  --gc-glow: var(--gc-hot, hsl(40deg 80% 80%));
+  --gc-spot: color-mix(in srgb, #ffffff calc(10% * var(--gc-spot-strength, 1)), transparent);
+}
+:root[data-theme="dark"] .glow-card > .glow-card-light { mix-blend-mode: plus-lighter; }
+
+@media (prefers-reduced-motion: reduce) {
+  .glow-card::before,
+  .glow-card::after,
+  .glow-card > .glow-card-light,
+  .glow-card > .glow-card-spot {
+    transition: none;
+  }
+}
+
+/* Menu highlight (components/ui/menu-list.tsx) -- one pill behind the items
+   of a dropdown / select that glides to whichever item is hovered or focused
+   and pulses on press. The component writes the item's measured box to
+   --mh-x/-y/-w/-h on the container and toggles [data-mh-visible] (shown),
+   [data-mh-instant] (appearing: jump, fade only) and [data-mh-press]. */
+.menu-highlight {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: var(--mh-w, 0px);
+  height: var(--mh-h, 0px);
+  translate: var(--mh-x, 0px) var(--mh-y, 0px);
+  border-radius: var(--radius-sm);
+  /* Translucent brand tint: reads on both the light and dark surfaces. */
+  background-color: color-mix(in srgb, var(--color-brand-500) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand-500) 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease,
+    background-color 160ms ease;
+}
+[data-mh-visible] > .menu-highlight { opacity: 1; }
+[data-mh-instant] > .menu-highlight { transition: opacity 140ms ease; }
+[data-mh-press] > .menu-highlight { animation: menu-highlight-press 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes menu-highlight-press {
+  0% { scale: 1; }
+  35% { scale: 0.96; background-color: color-mix(in srgb, var(--color-brand-500) 24%, transparent); }
+  100% { scale: 1; }
+}
+/* The selected item's check mark pops in when chosen. */
+.menu-check {
+  animation: menu-check-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes menu-check-pop {
+  from { opacity: 0; scale: 0.4; }
+  to { opacity: 1; scale: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-highlight { transition: opacity 1ms; }
+  [data-mh-press] > .menu-highlight,
+  .menu-check { animation: none; }
+}

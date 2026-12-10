@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-16" standalone="no" ?>
+<Dictionary version="1.0" xmlns="http://www.osgeo.org/mapguide/coordinatesystem">
+
+  <ProjectedCoordinateSystem id="NC83F">
+    <Name>NC83F</Name>
+    <Description>NAD83 North Carolina State Planes, US Foot</Description>
+    <Authority>Calculated from NC83 by Mentor Software</Authority>
+    <AdditionalInformation>
+      <ParameterItem type="CsMap">
+        <Key>CSQuadrantSimplified</Key>
+        <IntegerValue>1</IntegerValue>
+      </ParameterItem>
+    </AdditionalInformation>
+    <DomainOfValidity>
+      <Extent>
+        <GeographicElement>
+          <GeographicBoundingBox>
+            <WestBoundLongitude>-85.4333333333333</WestBoundLongitude>
+            <EastBoundLongitude>-74.2666666666667</EastBoundLongitude>
+            <SouthBoundLatitude>33.55</SouthBoundLatitude>
+            <NorthBoundLatitude>36.8666666666667</NorthBoundLatitude>
+          </GeographicBoundingBox>
+        </GeographicElement>
+      </Extent>
+    </DomainOfValidity>
+    <DatumId>NAD83</DatumId>
+    <Axis uom="FOOT">
+      <CoordinateSystemAxis>
+        <AxisOrder>1</AxisOrder>
+        <AxisName>Easting</AxisName>
+        <AxisAbbreviation>E</AxisAbbreviation>
+        <AxisDirection>east</AxisDirection>
+      </CoordinateSystemAxis>
+      <CoordinateSystemAxis>
+        <AxisOrder>2</AxisOrder>
+        <AxisName>Northing</AxisName>
+        <AxisAbbreviation>N</AxisAbbreviation>
+        <AxisDirection>north</AxisDirection>
+      </CoordinateSystemAxis>
+    </Axis>
+    <Conversion>
+      <Projection>
+        <OperationMethodId>Lambert Conic Conformal (2SP)</OperationMethodId>
+        <ParameterValue>
+          <OperationParameterId>Latitude of 1st standard parallel</OperationParameterId>
+          <Value uom="degree">36.1666666666667</Value>
+        </ParameterValue>
+        <ParameterValue>
+          <OperationParameterId>Latitude of 2nd standard parallel</OperationParameterId>
+          <Value uom="degree">34.3333333333333</Value>
+        </ParameterValue>
+        <ParameterValue>
+          <OperationParameterId>Longitude of false origin</OperationParameterId>
+          <Value uom="degree">-79</Value>
+        </ParameterValue>
+        <ParameterValue>
+          <OperationParameterId>Latitude of false origin</OperationParameterId>
+          <Value uom="degree">33.75</Value>
+        </ParameterValue>
+        <ParameterValue>
+          <OperationParameterId>False easting</OperationParameterId>
+          <Value uom="FOOT">2000000.00262</Value>
+        </ParameterValue>
+        <ParameterValue>
+          <OperationParameterId>False northing</OperationParameterId>
+          <Value uom="FOOT">0</Value>
+        </ParameterValue>
+      </Projection>
+    </Conversion>
+  </ProjectedCoordinateSystem>
+
+  <Alias id="2264" type="CoordinateSystem">
+    <ObjectId>NC83F</ObjectId>
+    <Namespace>EPSG Code</Namespace>
+  </Alias>
+
+  <GeodeticDatum id="NAD83">
+    <Name>NAD83</Name>
+    <Description>NAD 1983, Alaska, Canada,Continental US,Mexico,Central America</Description>
+    <Authority>US Defense Mapping Agency, TR-8350.2-B, August 1993</Authority>
+    <PrimeMeridianId>Greenwich</PrimeMeridianId>
+    <EllipsoidId>GRS1980</EllipsoidId>
+  </GeodeticDatum>
+
+  <Alias id="6269" type="Datum">
+    <ObjectId>NAD83</ObjectId>
+    <Namespace>EPSG Code</Namespace>
+  </Alias>
+
+  <Ellipsoid id="GRS1980">
+    <Name>GRS1980</Name>
+    <Description>Geodetic Reference System of 1980</Description>
+    <Authority>Stem, L.E., Jan 1989, State Plane Coordinate System of 1983</Authority>
+    <SemiMajorAxis uom="meter">6378137</SemiMajorAxis>
+    <SecondDefiningParameter>
+      <SemiMinorAxis uom="meter">6356752.31414035</SemiMinorAxis>
+    </SecondDefiningParameter>
+  </Ellipsoid>
+
+  <Alias id="7019" type="Ellipsoid">
+    <ObjectId>GRS1980</ObjectId>
+    <Namespace>EPSG Code</Namespace>
+  </Alias>
+
+  <Transformation id="NAD83_to_WGS84">
+    <Name>NAD83_to_WGS84</Name>
+    <Description>NAD 1983, Alaska, Canada,Continental US,Mexico,Central America</Description>
+    <Authority>US Defense Mapping Agency, TR-8350.2-B, August 1993</Authority>
+    <DomainOfValidity>
+      <Extent>
+        <GeographicElement>
+          <GeographicBoundingBox>
+            <WestBoundLongitude>-189.53875</WestBoundLongitude>
+            <EastBoundLongitude>-180</EastBoundLongitude>
+            <SouthBoundLatitude>16.335</SouthBoundLatitude>
+            <NorthBoundLatitude>90</NorthBoundLatitude>
+          </GeographicBoundingBox>
+        </GeographicElement>
+      </Extent>
+    </DomainOfValidity>
+    <OperationVersion>1</OperationVersion>
+    <CoordinateOperationAccuracy>
+      <Accuracy uom="meter">4</Accuracy>
+    </CoordinateOperationAccuracy>
+    <SourceDatumId>NAD83</SourceDatumId>
+    <TargetDatumId>WGS84</TargetDatumId>
+    <IsReversible>true</IsReversible>
+    <OperationMethod>
+      <OperationMethodId>Null transformation (no coordinate change)</OperationMethodId>
+    </OperationMethod>
+  </Transformation>
+
+  <Alias id="1188" type="Transformation">
+    <ObjectId>NAD83_to_WGS84</ObjectId>
+    <Namespace>EPSG Code</Namespace>
+  </Alias>
+
+</Dictionary>

@@ -1,0 +1,1294 @@
+@import "tailwindcss";
+
+/* Design tokens, themes, base rules, tooltip and sidebar styles.
+   Copied unchanged from the production HR portal (web/src/styles/tokens.css): lines 1-648, then the
+   Tooltip and Sidebar-nav blocks. Edit the look there first, then re-copy, so the two apps stay one design. */
+
+
+@theme {
+  /* Base spacing unit -- Tailwind's numbered scale (p-8, mb-1, gap-4, ...)
+     is calculated as multiples of this; without it explicitly declared,
+     defining a custom @theme block leaves the numbered scale unresolved.
+     0.25rem matches Tailwind's own default, which happens to already
+     equal this project's --space-* pixel values (space-4 = 16px = p-4). */
+  --spacing: 0.25rem;
+
+  /* Typography */
+  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  /* Typed-name signature preview; the same font the API stamps on signed PDFs. */
+  --font-signature: "Dancing Script", cursive;
+
+  /* Brand -- muted steel-blue instead of vivid royal blue, for a calmer,
+     more enterprise-professional look. 200/300/400 fill gaps in the scale,
+     interpolated within this same steel-blue family (NOT the indigo #6366f1
+     a few stale inline `var(--color-brand-500, #6366f1)` fallbacks assumed --
+     those predate this project's brand recolor and are dead code wherever
+     the real token below is defined, which is everywhere it matters). */
+  --color-brand-50: #f4f6f9;
+  --color-brand-100: #e3e9f1;
+  --color-brand-200: #cbd7e3;
+  --color-brand-300: #a9bccf;
+  --color-brand-400: #839db8;
+  --color-brand-500: #5b7fa6;
+  --color-brand-600: #3d5e82;
+  --color-brand-700: #2e4863;
+  --color-brand-900: #1c2c3d;
+
+  /* Hover shade for a solid brand button. It is NOT brand-700: that step
+     inverts for dark mode (it becomes the LIGHTEST blue in the scale), so a
+     button hovering to it jumped to pale blue on a dark page. This token
+     deepens the rest color in both themes, and is redefined in each dark
+     block below. */
+  --color-brand-hover: #2e4863;
+
+  /* Surface -- Tailwind's slate scale. 400/500/600 fill gaps that were
+     referenced (708 call sites combined) but never defined, silently
+     falling through to inherited color -- a live bug independent of dark
+     mode. Steps 0/50/100/200/300 are used as backgrounds/borders and invert
+     for dark mode below; 700/800/900 are used as emphasis-level TEXT color
+     and invert the other way (dark text -> light text). The one place that
+     broke this pattern -- AppShell's sidebar background reusing surface-900
+     as a fixed dark chrome color -- was moved onto its own --color-sidebar-*
+     set so this scale could invert cleanly end to end; those tokens now point
+     back at surface-0/200/400/500/600/900 and so follow the theme with it. */
+  --color-surface-0: #ffffff;
+  --color-surface-50: #f8fafc;
+  --color-surface-100: #f1f5f9;
+  --color-surface-200: #e2e8f0;
+  --color-surface-300: #cbd5e1;
+  --color-surface-400: #94a3b8;
+  --color-surface-500: #64748b;
+  --color-surface-600: #475569;
+  --color-surface-700: #334155;
+  --color-surface-800: #1e293b;
+  --color-surface-900: #0f172a;
+
+  /* Status -- same hue family, lower saturation than a neon alert palette.
+     These are single accent tones (icons, focus rings); the bg/fg pill
+     pairs used for badges are the semantic --color-{success,error,...}-*
+     tokens declared in :root below. */
+  --color-success: #4b9363;
+  --color-warning: #c08a3e;
+  --color-error: #c05656;
+  --color-info: #5b7fa6;
+
+  /* Sensitive */
+  --color-sensitive-bg: #f7f0dd;
+  --color-sensitive-border: #cf9f4f;
+  --color-sensitive-text: #7a5a1e;
+
+  /* Audit */
+  --color-audit-bg: #f1f6f2;
+  --color-audit-border: #a8c9ae;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+
+  /* Motion -- registering these under --animate-* makes Tailwind generate
+     matching animate-* utilities (same mechanism as --color-* -> bg-* / text-*),
+     so call sites use a class instead of an inline <style> keyframe block. */
+  --animate-burst-pop: burst-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-burst-ring: burst-ring 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-burst-particle: burst-particle 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-burst-fade: burst-fade 0.3s ease both;
+  --animate-td-pop: td-pop-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-td-row: td-row-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-td-dot: td-dot-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+
+/* HRMS-0347: scoped override for a live custom-vs-shadcn-stock palette
+   comparison toggle on DashboardPage only. Values are Tailwind's own
+   slate-900/950/500 scale -- what shadcn's default ("slate" baseColor)
+   theme actually uses for its primary/accent token. Inert unless an
+   ancestor element carries data-palette="stock". */
+[data-palette="stock"] {
+  --color-brand-50: #f8fafc;
+  --color-brand-100: #f1f5f9;
+  --color-brand-500: #64748b;
+  --color-brand-600: #0f172a;
+  --color-brand-700: #020617;
+  --color-brand-900: #020617;
+  --color-brand-hover: #020617;
+}
+
+:root {
+  /* Tells the browser which native-chrome variant (select dropdowns,
+     checkboxes, scrollbars, date pickers) to draw -- without this, those
+     widgets stay light even when every custom-styled element has inverted,
+     since they don't read --color-* tokens at all. Declared here and
+     re-declared "dark" in both dark-triggering blocks below, mirroring the
+     tokens themselves. */
+  color-scheme: light;
+
+  /* Dashboard greeting icons (GreetingLine), one tint per part of the IST day.
+     light-dark() follows the color-scheme each theme block sets. */
+  --greet-morning: light-dark(#D97706, #FBBF24);
+  --greet-afternoon: light-dark(#CA8A04, #FACC15);
+  --greet-evening: light-dark(#EA580C, #FB923C);
+  --greet-night: light-dark(#6366F1, #A5B4FC);
+
+  /* Height of AppShell's sticky TopHeaderBar. Page-level sticky sub-headers
+     (e.g. the Attendance tab bar) offset themselves by this so they pin just
+     below it instead of sliding underneath. TopHeaderBar sets its own height
+     from this token, so the two can't drift apart. */
+  --app-header-h: 42px; /* was 53px; 20% shorter */
+  --app-footer-h: 32px;
+
+  /* Spacing (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Text -- a second, semantic-only gray scale (not part of the Tailwind
+     @theme scale above, since nothing consumes it as a `text-text-500`
+     utility class -- every use found was `var(--color-text-*)` inside an
+     inline style). Values match the literal fallbacks already hardcoded at
+     several call sites (e.g. `var(--color-text-secondary, #6b7280)`), so
+     defining them is a pure bugfix with zero visual change in light mode:
+     400/500/600 were referenced 350+ times combined and silently inherited
+     color before this. */
+  --color-text: #111827;
+  --color-text-400: #9ca3af;
+  --color-text-500: #6b7280;
+  --color-text-600: #4b5563;
+  --color-text-700: #374151;
+  --color-text-900: #111827;
+  --color-text-muted: #9ca3af;
+  --color-text-secondary: #6b7280;
+  --color-border: #e5e7eb;
+
+  /* Sidebar chrome. Each of these points at a surface/brand token rather than
+     a literal, and custom properties substitute lazily, so the whole rail
+     follows light/dark from the one place those tokens invert -- the dark
+     blocks below need no copies of these. The sidebar deliberately shares
+     surface-0 and surface-200 with TopHeaderBar, so the brand row and the
+     header read as one surface with one divider across the top of the app.
+     (This used to be a fixed dark #0f172a, decoupled from surface-900 so that
+     scale could invert freely for its far more common role as darkest-emphasis
+     text color; that decoupling still holds -- nothing here uses surface-900 as
+     a background.) */
+  --color-sidebar-bg: var(--color-surface-0);
+  --color-sidebar-fg: var(--color-surface-900);
+  --color-sidebar-text: var(--color-surface-600);
+  --color-sidebar-text-sub: var(--color-surface-500);
+  /* surface-500, not 400: the role caption is 10px, and 400 lands at ~2.6:1
+     on a white sidebar. */
+  --color-sidebar-text-faint: var(--color-surface-500);
+  --color-sidebar-border: var(--color-surface-200);
+
+  /* Semantic status pill pairs -- bg/border/fg triples plus a solid accent,
+     replacing what were ~700 one-off hardcoded hex pairs (e.g.
+     background:"#dcfce7", color:"#166534") scattered across status badges,
+     priority tags, and document/checklist state chips. Grouped by the same
+     hue families Tailwind's own palette uses, so the light-mode values below
+     are visually identical to what was already on screen. */
+  --color-success-bg: #dcfce7;
+  --color-success-bg-subtle: #f0fdf4;
+  --color-success-border: #86efac;
+  --color-success-fg: #166534;
+  --color-success-fg-strong: #065f46;
+  --color-success-accent: #16a34a;
+
+  --color-error-bg: #fee2e2;
+  --color-error-bg-subtle: #fef2f2;
+  --color-error-border: #fca5a5;
+  --color-error-fg: #991b1b;
+  --color-error-fg-strong: #b91c1c;
+  --color-error-accent: #dc2626;
+
+  --color-warning-bg: #fef3c7;
+  --color-warning-bg-subtle: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-warning-fg: #92400e;
+  --color-warning-fg-strong: #78350f;
+  --color-warning-accent: #d97706;
+
+  --color-info-bg: #dbeafe;
+  --color-info-bg-subtle: #eff6ff;
+  --color-info-border: #93c5fd;
+  --color-info-fg: #1e40af;
+  --color-info-fg-strong: #3730a3;
+  --color-info-accent: #2563eb;
+
+  --color-accent-bg: #f3e8ff;
+  --color-accent-bg-subtle: #f5f3ff;
+  --color-accent-border: #c4b5fd;
+  --color-accent-fg: #5b21b6;
+  --color-accent-fg-strong: #6b21a8;
+  --color-accent-accent: #7c3aed;
+
+  --color-neutral-bg: #f3f4f6;
+  --color-neutral-fg: #374151;
+
+  /* HRMS-0560: Maternity/Paternity leave-card tints, promoted out of a
+     hardcoded hex pair in LeaveInsightCards.tsx so they invert for dark
+     mode like every other status family here. Light values reproduce the
+     old hardcoded hex exactly (zero visual change in light mode). */
+  --color-rose-bg: #fce7f3;
+  --color-rose-bg-subtle: #fdf2f8;
+  --color-rose-border: #f9a8d4;
+  --color-rose-fg: #9d174d;
+  --color-rose-fg-strong: #831843;
+  --color-rose-accent: #ec4899;
+
+  --color-cyan-bg: #cffafe;
+  --color-cyan-bg-subtle: #ecfeff;
+  --color-cyan-border: #67e8f9;
+  --color-cyan-fg: #0e7490;
+  --color-cyan-fg-strong: #164e63;
+  --color-cyan-accent: #06b6d4;
+
+  /* Categorical chart palette (expense analytics charts and any future dataviz).
+     Validated colorblind-safe for the light card surface (#ffffff) with the
+     `dataviz` skill's checker; the fixed slot order is the CVD-safety mechanism,
+     so assign slots 1→6 in order and never cycle/reorder them. Three slots sit
+     below 3:1 contrast on white by design — charts must carry direct value labels
+     or a table view (the "relief" rule), which the expense Report tab does. */
+  --chart-1: #2a78d6; /* blue */
+  --chart-2: #eb6834; /* orange */
+  --chart-3: #1baf7a; /* aqua */
+  --chart-4: #eda100; /* yellow */
+  --chart-5: #e87ba4; /* magenta */
+  --chart-6: #008300; /* green */
+  --chart-grid: var(--color-surface-200);
+  --chart-axis: var(--color-surface-700);
+}
+
+/* ── Dark mode ───────────────────────────────────────────────────────────
+   Three-state pattern: default is light; an explicit choice stamps
+   data-theme="dark" or "light" on <html> (ThemeToggle, persisted to
+   localStorage) and wins outright; absent that, prefers-color-scheme
+   decides. The values are duplicated rather than shared via a custom media
+   query because plain CSS has no such indirection -- each block is the
+   full set so an explicit override always beats the OS preference in both
+   directions. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    /* Unlike the surface grayscale, 500/600 (solid button fills paired with
+       white text, and link/accent text on the page background) are kept a
+       stable, sufficiently saturated blue in both themes rather than
+       inverted -- inverting them to a pastel would break white-text
+       contrast on every existing brand-600 button. Only the tint role
+       (50/100 backgrounds + 700/900 text-on-tint) inverts, the same way
+       the status colors below do. */
+    --color-brand-50: #15202c;
+    --color-brand-100: #1b2938;
+    --color-brand-200: #2d425a;
+    --color-brand-300: #3f5a76;
+    --color-brand-400: #4f7292;
+    --color-brand-500: #6f93b8;
+    --color-brand-600: #4d7099;
+    --color-brand-700: #a9c4de;
+    --color-brand-900: #dce8f2;
+    --color-brand-hover: #42638a;
+
+    --color-surface-0: #141b2d;
+    --color-surface-50: #0b1220;
+    --color-surface-100: #1c2536;
+    --color-surface-200: #29334a;
+    --color-surface-300: #3a465f;
+    --color-surface-400: #7d8aa3;
+    --color-surface-500: #9aa5bd;
+    --color-surface-600: #b8c2d6;
+    --color-surface-700: #d3dae6;
+    --color-surface-800: #e7ebf2;
+    --color-surface-900: #f4f6fa;
+
+    --color-success: #6fbf8b;
+    --color-warning: #dba85f;
+    --color-error: #dd8080;
+    --color-info: #7fa0c2;
+
+    --color-sensitive-bg: #332a12;
+    --color-sensitive-border: #8a6a2f;
+    --color-sensitive-text: #e0c27a;
+
+    --color-audit-bg: #16241a;
+    --color-audit-border: #3d6b48;
+
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.45), 0 2px 4px -2px rgb(0 0 0 / 0.45);
+    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.45), 0 4px 6px -4px rgb(0 0 0 / 0.45);
+    --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.45), 0 8px 10px -6px rgb(0 0 0 / 0.45);
+
+    --color-text: #f1f3f7;
+    --color-text-400: #8a94a6;
+    --color-text-500: #a1aabd;
+    --color-text-600: #b7bfcf;
+    --color-text-700: #cdd3e0;
+    --color-text-900: #f1f3f7;
+    --color-text-muted: #7c869b;
+    --color-text-secondary: #a7b0c2;
+    --color-border: #2a3348;
+
+    --color-success-bg: #0f2e1c;
+    --color-success-bg-subtle: #0a2015;
+    --color-success-border: #1f6b3d;
+    --color-success-fg: #6ee7a0;
+    --color-success-fg-strong: #34d399;
+    --color-success-accent: #22c55e;
+
+    --color-error-bg: #3a1414;
+    --color-error-bg-subtle: #2a0d0d;
+    --color-error-border: #8a2f2f;
+    --color-error-fg: #fca5a5;
+    --color-error-fg-strong: #f87171;
+    --color-error-accent: #ef4444;
+
+    --color-warning-bg: #3a2e0d;
+    --color-warning-bg-subtle: #2a2008;
+    --color-warning-border: #8a6a1f;
+    --color-warning-fg: #fbbf77;
+    --color-warning-fg-strong: #fcd34d;
+    --color-warning-accent: #f59e0b;
+
+    --color-info-bg: #142a4a;
+    --color-info-bg-subtle: #0d1f38;
+    --color-info-border: #2f5f8a;
+    --color-info-fg: #93c5fd;
+    --color-info-fg-strong: #60a5fa;
+    --color-info-accent: #3b82f6;
+
+    --color-accent-bg: #2a1a3a;
+    --color-accent-bg-subtle: #1f1330;
+    --color-accent-border: #6b3f8a;
+    --color-accent-fg: #d8b4fe;
+    --color-accent-fg-strong: #c084fc;
+    --color-accent-accent: #a855f7;
+
+    --color-neutral-bg: #1e2534;
+    --color-neutral-fg: #cbd3e0;
+
+    --color-rose-bg: #3a1530;
+    --color-rose-bg-subtle: #2a0f24;
+    --color-rose-border: #8a2f6a;
+    --color-rose-fg: #f9a8d4;
+    --color-rose-fg-strong: #f472b6;
+    --color-rose-accent: #f472b6;
+
+    --color-cyan-bg: #143a42;
+    --color-cyan-bg-subtle: #0d2830;
+    --color-cyan-border: #2f7a8a;
+    --color-cyan-fg: #67e8f9;
+    --color-cyan-fg-strong: #22d3ee;
+    --color-cyan-accent: #22d3ee;
+
+    /* Same eight hues re-stepped for the dark card surface (#141b2d); validated
+       as a set with the dataviz checker (all ≥3:1 on dark). Keep slot order. */
+    --chart-1: #3987e5;
+    --chart-2: #d95926;
+    --chart-3: #199e70;
+    --chart-4: #c98500;
+    --chart-5: #d55181;
+    --chart-6: #008300;
+    --chart-grid: var(--color-surface-200);
+    --chart-axis: var(--color-surface-700);
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-brand-50: #15202c;
+  --color-brand-100: #1b2938;
+  --color-brand-200: #2d425a;
+  --color-brand-300: #3f5a76;
+  --color-brand-400: #4f7292;
+  --color-brand-500: #6f93b8;
+  --color-brand-600: #4d7099;
+  --color-brand-700: #a9c4de;
+  --color-brand-900: #dce8f2;
+  --color-brand-hover: #42638a;
+
+  --color-surface-0: #141b2d;
+  --color-surface-50: #0b1220;
+  --color-surface-100: #1c2536;
+  --color-surface-200: #29334a;
+  --color-surface-300: #3a465f;
+  --color-surface-400: #7d8aa3;
+  --color-surface-500: #9aa5bd;
+  --color-surface-600: #b8c2d6;
+  --color-surface-700: #d3dae6;
+  --color-surface-800: #e7ebf2;
+  --color-surface-900: #f4f6fa;
+
+  --color-success: #6fbf8b;
+  --color-warning: #dba85f;
+  --color-error: #dd8080;
+  --color-info: #7fa0c2;
+
+  --color-sensitive-bg: #332a12;
+  --color-sensitive-border: #8a6a2f;
+  --color-sensitive-text: #e0c27a;
+
+  --color-audit-bg: #16241a;
+  --color-audit-border: #3d6b48;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.45), 0 2px 4px -2px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.45), 0 4px 6px -4px rgb(0 0 0 / 0.45);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.45), 0 8px 10px -6px rgb(0 0 0 / 0.45);
+
+  --color-text: #f1f3f7;
+  --color-text-400: #8a94a6;
+  --color-text-500: #a1aabd;
+  --color-text-600: #b7bfcf;
+  --color-text-700: #cdd3e0;
+  --color-text-900: #f1f3f7;
+  --color-text-muted: #7c869b;
+  --color-text-secondary: #a7b0c2;
+  --color-border: #2a3348;
+
+  --color-success-bg: #0f2e1c;
+  --color-success-bg-subtle: #0a2015;
+  --color-success-border: #1f6b3d;
+  --color-success-fg: #6ee7a0;
+  --color-success-fg-strong: #34d399;
+  --color-success-accent: #22c55e;
+
+  --color-error-bg: #3a1414;
+  --color-error-bg-subtle: #2a0d0d;
+  --color-error-border: #8a2f2f;
+  --color-error-fg: #fca5a5;
+  --color-error-fg-strong: #f87171;
+  --color-error-accent: #ef4444;
+
+  --color-warning-bg: #3a2e0d;
+  --color-warning-bg-subtle: #2a2008;
+  --color-warning-border: #8a6a1f;
+  --color-warning-fg: #fbbf77;
+  --color-warning-fg-strong: #fcd34d;
+  --color-warning-accent: #f59e0b;
+
+  --color-info-bg: #142a4a;
+  --color-info-bg-subtle: #0d1f38;
+  --color-info-border: #2f5f8a;
+  --color-info-fg: #93c5fd;
+  --color-info-fg-strong: #60a5fa;
+  --color-info-accent: #3b82f6;
+
+  --color-accent-bg: #2a1a3a;
+  --color-accent-bg-subtle: #1f1330;
+  --color-accent-border: #6b3f8a;
+  --color-accent-fg: #d8b4fe;
+  --color-accent-fg-strong: #c084fc;
+  --color-accent-accent: #a855f7;
+
+  --color-neutral-bg: #1e2534;
+  --color-neutral-fg: #cbd3e0;
+
+  --color-rose-bg: #3a1530;
+  --color-rose-bg-subtle: #2a0f24;
+  --color-rose-border: #8a2f6a;
+  --color-rose-fg: #f9a8d4;
+  --color-rose-fg-strong: #f472b6;
+  --color-rose-accent: #f472b6;
+
+  --color-cyan-bg: #143a42;
+  --color-cyan-bg-subtle: #0d2830;
+  --color-cyan-border: #2f7a8a;
+  --color-cyan-fg: #67e8f9;
+  --color-cyan-fg-strong: #22d3ee;
+  --color-cyan-accent: #22d3ee;
+
+  /* Dark chart palette — mirrors the [data-theme="dark"] media block above. */
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-6: #008300;
+  --chart-grid: var(--color-surface-200);
+  --chart-axis: var(--color-surface-700);
+}
+
+/* The box-sizing/margin/padding reset that used to live here is now
+   redundant with -- and was actively overriding -- Tailwind's own
+   preflight (@layer base), since un-layered rules always beat layered
+   ones regardless of order. Tailwind's equivalent reset already covers
+   this correctly inside its own layer. */
+
+/* The app is a fixed-height shell whose panes scroll internally, so the document
+   must never bounce or scroll itself -- that motion drags the sticky header out
+   of place and reveals a blank strip above it. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: var(--font-display);
+  background-color: var(--color-surface-50);
+  color: var(--color-surface-900);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* Native <select> elements paint their own opaque widget chrome and ignore
+   an inherited (transparent) background -- `color-scheme` above governs
+   scrollbars and checkboxes but isn't reliably honored for the select's own
+   box in every engine, so most call sites never set a background at all and
+   silently got the browser's default white. Chromium/Edge/Firefox all also
+   carry this background into the native option-list popup, so this one
+   rule fixes both the closed control and the dropdown list. Any call site
+   that already sets its own inline background (several do) still wins,
+   since inline styles beat an element-selector rule regardless of order. */
+select {
+  background-color: var(--color-surface-0);
+  color: var(--color-text);
+}
+
+/* Hairline scrollbars, app-wide, that thicken under the pointer. The native
+   Windows/Chromium bar is a ~16px slab with arrow buttons and a filled track,
+   which reads as a UI element of its own next to our panels. Here it rests as a
+   1px track line under a 2px thumb, and the thumb grows to 4px while the
+   pointer is over it, so it stays quiet to read past but is easy to grab.
+
+   The ::-webkit-scrollbar element itself is a constant 10px and never changes:
+   its width IS the gutter the browser subtracts from the content box, so
+   growing *that* on hover would reflow the whole scroll container sideways
+   every time the pointer crossed it. Only the transparent border around the
+   thumb changes, and since each part paints into its content box
+   (background-clip) that moves the visible edge without touching layout. The
+   padding goes on the axis the bar runs along, which is what :vertical and
+   :horizontal select. Chromium does not transition scrollbar pseudo-elements,
+   so the step is instant by design.
+
+   `scrollbar-width`/`scrollbar-color` are deliberately NOT set for Chromium:
+   since Chrome 121 the standard properties take precedence and make it ignore
+   every ::-webkit-scrollbar rule below, which left the fat native bar in place.
+   They are fenced into an @supports block that only Firefox enters (it has no
+   ::-webkit-scrollbar selector), where `thin` is the narrowest available.
+   Firefox exposes no per-part sizing, so there the bar stays thin at all times
+   and the hover growth is a Chromium-only enhancement.
+
+   Opt a container out with `.no-scrollbar`. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-surface-400) transparent;
+  }
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+::-webkit-scrollbar-track {
+  background-color: var(--color-surface-200);
+  background-clip: content-box;
+  border: 1px solid transparent;
+}
+::-webkit-scrollbar-track:vertical { border-left-width: 8px; }
+::-webkit-scrollbar-track:horizontal { border-top-width: 8px; }
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-surface-400);
+  background-clip: content-box;
+  border: 1px solid transparent;
+  /* Square caps, deliberately. A pill radius does not work on a thumb this
+     thin: border-radius curves the BORDER box (10px wide, so 999px clamps to a
+     5px radius), while the line itself is the 2-4px content box. The inner
+     curve is the outer one minus each border, so the thick 5-7px leading border
+     flattens that side to 0 while the 1px trailing border keeps nearly the full
+     5px -- the cap came out as a long lopsided diagonal across the line rather
+     than a round end. Anything above ~2px reintroduces that taper. */
+  border-radius: 0;
+}
+::-webkit-scrollbar-thumb:vertical { border-left-width: 7px; }
+::-webkit-scrollbar-thumb:horizontal { border-top-width: 7px; }
+/* Pointer over the bar, or dragging it: 2px -> 4px, still inside the same 10px
+   gutter, so nothing reflows. Only the leading border shrinks, so the thumb
+   stays anchored to the outer edge and grows inward. The two axes need separate
+   rules: on a vertical thumb `border-top` is the cap at its end, and widening
+   that would eat 4px off the thumb's length instead of its thickness. */
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--color-surface-500);
+}
+::-webkit-scrollbar-thumb:vertical:hover,
+::-webkit-scrollbar-thumb:vertical:active { border-left-width: 5px; }
+::-webkit-scrollbar-thumb:horizontal:hover,
+::-webkit-scrollbar-thumb:horizontal:active { border-top-width: 5px; }
+/* Arrow buttons would reserve a block of space the 1px line can't fill. */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Scrollable regions that should stay scrollable but never show a scrollbar
+   (e.g. the sidebar nav list) -- scrolling still works via wheel/trackpad/keys. */
+.no-scrollbar {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* old Edge/IE */
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none; /* Chrome/Safari/Edge */
+}
+
+
+/* ── Tooltip (ui/tooltip.tsx) ────────────────────────────────────────────────
+   Radix sets data-state and data-side on the content; the open animation leans
+   in from the trigger's side so the tooltip reads as belonging to it. */
+@keyframes tooltip-in {
+  from { opacity: 0; scale: 0.96; }
+  to   { opacity: 1; scale: 1; }
+}
+@keyframes tooltip-out {
+  from { opacity: 1; scale: 1; }
+  to   { opacity: 0; scale: 0.96; }
+}
+.tooltip-content {
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+  animation: tooltip-in 120ms ease-out;
+}
+.tooltip-content[data-state="closed"] { animation: tooltip-out 90ms ease-in; }
+.tooltip-content[data-side="top"]    { translate: 0 2px; }
+.tooltip-content[data-side="bottom"] { translate: 0 -2px; }
+.tooltip-content[data-side="left"]   { translate: 2px 0; }
+.tooltip-content[data-side="right"]  { translate: -2px 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip-content { animation: none; }
+}
+
+/* ── Sidebar nav (components/SidebarNav.tsx) ─────────────────────────────────
+   Every colour below resolves through the --color-sidebar-* tokens above (which
+   in turn follow the surface scale) or through the brand/error tokens, so the
+   rail is light in light mode and dark in dark mode with no per-theme rules
+   here and no hex values of its own.
+
+   Rows have fixed outer heights (38px top level, 32px sub item), so SidebarNav
+   computes each row offset arithmetically and writes four custom properties
+   (--sn-pill-y/h, --sn-mark-y/h) onto .sidenav-rows. The hover pill and the
+   active marker are single elements that translate between those offsets --
+   no per-row background, no reflow, nothing animated but transform/opacity. */
+.sidenav {
+  /* Text roles follow the theme through the --color-sidebar-* tokens; the
+     surface tints are mixed from the foreground so light and dark get the same
+     relative weights (7% raised fill, 12% border, 10% active, 6% hover pill)
+     without a second set of values. brand-500 is held saturated in both themes
+     on purpose, so it serves as accent and focus ring either way. */
+  --sn-fg: var(--color-sidebar-fg);
+  --sn-accent: var(--color-brand-500);
+  --sn-ring: var(--color-brand-500);
+  --sn-muted: var(--color-sidebar-text);
+  --sn-sub-muted: var(--color-sidebar-text-sub);
+  --sn-faint: var(--color-sidebar-text-faint);
+  --sn-divider: var(--color-sidebar-border);
+  --sn-raised: color-mix(in srgb, var(--sn-fg) 7%, transparent);
+  --sn-raised-hi: color-mix(in srgb, var(--sn-fg) 12%, transparent);
+  --sn-line: color-mix(in srgb, var(--sn-fg) 12%, transparent);
+  --sn-pill-bg: color-mix(in srgb, var(--sn-fg) 6%, transparent);
+  --sn-active-bg: color-mix(in srgb, var(--sn-fg) 10%, transparent);
+  --sn-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sn-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --sn-sub-h: 24px;
+
+  position: relative;
+  /* Above TopHeaderBar's sticky z-40, so the collapse handle straddling the
+     right edge is not covered by it; portalled overlays sit far higher still. */
+  z-index: 41;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 158px; /* was 220px; 20% narrower, then 10% narrower again */
+  background: var(--color-sidebar-bg);
+  border-right: 1px solid var(--sn-divider);
+  transition: width 340ms var(--sn-ease);
+}
+.sidenav[data-collapsed="true"] { width: 51px; } /* was 64px; 20% narrower */
+
+/* ── Brand row ── */
+.sidenav-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  /* Same height and same 1px bottom rule as TopHeaderBar, so the sidebar
+     divider and the header border read as one unbroken line. */
+  height: var(--app-header-h);
+  padding-left: 21px;
+  border-bottom: 1px solid var(--sn-divider);
+}
+.sidenav[data-collapsed="true"] .sidenav-brand { padding-left: 0; gap: 0; justify-content: center; }
+.sidenav-logo {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff; /* on the brand gradient, like every other brand-600 fill */
+  background: linear-gradient(135deg, var(--color-brand-600), var(--color-brand-500));
+}
+.sidenav-brand-name {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1.1;
+  color: var(--sn-fg);
+}
+.sidenav-brand-role {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--sn-faint);
+}
+
+/* Labels collapse away in the rail instead of unmounting, so the text fades
+   and shrinks with the width rather than popping. */
+.sidenav-label {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 1;
+  transition: opacity 200ms ease, max-width 300ms var(--sn-ease);
+}
+.sidenav[data-collapsed="true"] .sidenav-label { opacity: 0; max-width: 0; }
+
+/* ── Collapse handle ── */
+.sidenav-handle {
+  position: absolute;
+  top: calc((var(--app-header-h) - 26px) / 2);
+  right: -13px;
+  z-index: 20;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--color-text-500);
+  background: var(--color-surface-0);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  transition: transform 260ms var(--sn-spring), color 180ms ease;
+}
+.sidenav-handle:hover { transform: scale(1.12); color: var(--color-text-900); }
+.sidenav-handle:focus-visible { outline: 2px solid var(--sn-ring); outline-offset: 2px; }
+.sidenav-handle > svg { transition: transform 300ms var(--sn-ease); }
+.sidenav[data-collapsed="true"] .sidenav-handle > svg { transform: rotate(180deg); }
+
+/* ── Nav list ── */
+.sidenav-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 9px 26px;
+  /* The trailing 26px of padding sits under the fade whenever the list fits or
+     is scrolled to the end, so the mask only ever dims real content that is
+     genuinely running under the footer. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .sidenav-list {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--sn-fg) 20%, transparent) transparent;
+  }
+}
+/* The nav shares the app-wide hairline-that-grows-on-hover bar defined near the
+   top of this file, so only the colours are restated here: the sidebar paints
+   on its own --sn-fg scale, where --color-surface-* would wash out. Nothing
+   below may set width, border or background-clip -- those carry the geometry. */
+.sidenav-list::-webkit-scrollbar-track {
+  background-color: color-mix(in srgb, var(--sn-fg) 10%, transparent);
+}
+.sidenav-list::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--sn-fg) 26%, transparent);
+}
+.sidenav-list::-webkit-scrollbar-thumb:hover,
+.sidenav-list::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--sn-fg) 45%, transparent);
+}
+
+.sidenav-rows { position: relative; }
+
+.sidenav-pill,
+.sidenav-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  border-radius: 11px;
+  pointer-events: none;
+}
+.sidenav-pill {
+  height: var(--sn-pill-h, 36px);
+  transform: translateY(var(--sn-pill-y, 0px));
+  background: var(--sn-pill-bg);
+  opacity: 0;
+  transition: transform 220ms var(--sn-ease), height 220ms var(--sn-ease), opacity 160ms ease;
+}
+.sidenav-rows[data-pill="on"] .sidenav-pill { opacity: 1; }
+
+.sidenav-marker {
+  height: var(--sn-mark-h, 36px);
+  transform: translateY(var(--sn-mark-y, 0px));
+  background: var(--sn-active-bg);
+  opacity: 1;
+  transition: transform 340ms var(--sn-ease), height 300ms var(--sn-ease), opacity 220ms ease;
+}
+/* Left edge bar -- the only non-flat detail on the marker. */
+.sidenav-marker::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--sn-accent);
+}
+/* Active page is a sub-item whose parent is closed: the marker rests on the
+   parent, dimmed, so the highlight still points at where the page lives. */
+.sidenav-rows[data-mark="parent"] .sidenav-marker { opacity: 0.55; }
+.sidenav-rows[data-mark="none"] .sidenav-marker { opacity: 0; }
+
+/* ── Rows ── */
+.sidenav-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 36px;
+  margin-bottom: 2px; /* 36 + 2 = the 38px row slot the offsets are built on */
+  padding: 0 12px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sn-muted);
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+/* A parent holding the active page while its children are hidden: the marker
+   has fallen back onto this row, so the label lifts with it. Declared before
+   the hover rule, at the same specificity, so hovering it still goes to full
+   strength. */
+.sidenav-row[data-subactive="marked"] { color: color-mix(in srgb, var(--sn-fg) 80%, transparent); }
+.sidenav-row:hover,
+.sidenav-row:focus-visible { color: var(--sn-fg); }
+.sidenav-row[data-active="true"] { color: var(--sn-fg); font-weight: 600; }
+/* The icon of the selected row -- and of the parent the selected sub-item lives
+   under, open or closed -- picks up the brand accent, which is held saturated in
+   both themes, so it shifts with light/dark the same way the left bar and the
+   active sub-item dot do. */
+.sidenav-row[data-active="true"] .sidenav-icon,
+.sidenav-row[data-subactive] .sidenav-icon { color: var(--sn-accent); }
+.sidenav-row:focus-visible,
+.sidenav-subrow:focus-visible {
+  outline: 2px solid var(--sn-ring);
+  outline-offset: 1px;
+}
+.sidenav[data-collapsed="true"] .sidenav-row { justify-content: center; gap: 0; padding: 0; }
+
+.sidenav-icon {
+  flex: 0 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 260ms var(--sn-spring), color 180ms ease;
+}
+.sidenav-row:hover .sidenav-icon,
+.sidenav-row:focus-visible .sidenav-icon { transform: translateX(2px) scale(1.1); }
+
+/* Each top-level row has its own colour (SidebarNav's `tone`): the icon sits
+   in a tile tinted from that colour, and the group's sub-item dots use it too.
+   The tones are the theme's status/accent tokens, so light and dark follow. */
+.sidenav-icon[data-tone] {
+  flex-basis: 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--sn-tone);
+  background: color-mix(in srgb, var(--sn-tone) 14%, transparent);
+  transition: transform 260ms var(--sn-spring), color 180ms ease, background-color 180ms ease;
+}
+.sidenav-row:hover .sidenav-icon[data-tone],
+.sidenav-row[data-active="true"] .sidenav-icon[data-tone],
+.sidenav-row[data-subactive] .sidenav-icon[data-tone] {
+  color: var(--sn-tone);
+  background: color-mix(in srgb, var(--sn-tone) 24%, transparent);
+}
+.sidenav [data-tone="brand"]   { --sn-tone: var(--color-brand-500); }
+.sidenav [data-tone="info"]    { --sn-tone: var(--color-info-accent); }
+.sidenav [data-tone="cyan"]    { --sn-tone: var(--color-cyan-accent); }
+.sidenav [data-tone="warning"] { --sn-tone: var(--color-warning-accent); }
+.sidenav [data-tone="accent"]  { --sn-tone: var(--color-accent-accent); }
+.sidenav [data-tone="success"] { --sn-tone: var(--color-success-accent); }
+.sidenav [data-tone="danger"]  { --sn-tone: var(--color-error-accent); }
+.sidenav [data-tone="rose"]    { --sn-tone: var(--color-rose-accent); }
+
+.sidenav-chev {
+  flex: 0 0 12px;
+  margin-left: auto;
+  transition: transform 260ms var(--sn-ease);
+}
+.sidenav-row[data-open="true"] .sidenav-chev { transform: rotate(90deg); }
+
+/* ── Sub-menu ── */
+.sidenav-sub {
+  position: relative;
+  overflow: hidden;
+  height: 0;
+  visibility: hidden; /* delayed to the end of the close, so rows leave the tab order */
+  transition: height 300ms var(--sn-ease), visibility 0s linear 300ms;
+}
+.sidenav-sub[data-open="true"] {
+  height: calc(var(--sn-sub-count, 0) * var(--sn-sub-h));
+  visibility: visible;
+  transition: height 300ms var(--sn-ease), visibility 0s;
+}
+.sidenav-sub::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 6px;
+  left: 21px;
+  width: 1px;
+  background: var(--sn-divider);
+}
+.sidenav-subrow {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  margin-bottom: 2px; /* 30 + 2 = the 32px sub-row slot */
+  padding: 0 12px 0 42px;
+  border-radius: 11px;
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sn-sub-muted);
+  opacity: 0;
+  transform: translateX(-10px);
+  /* No delay in the base rule, so closing runs every row at once; only the
+     open state below adds the per-row stagger. */
+  transition: opacity 220ms ease, transform 300ms var(--sn-ease), color 180ms ease;
+}
+.sidenav-sub[data-open="true"] .sidenav-subrow { opacity: 1; transform: none; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(2) { transition-delay: 24ms, 24ms, 0ms; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(3) { transition-delay: 48ms, 48ms, 0ms; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(4) { transition-delay: 72ms, 72ms, 0ms; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(5) { transition-delay: 96ms, 96ms, 0ms; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(6) { transition-delay: 120ms, 120ms, 0ms; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(7) { transition-delay: 144ms, 144ms, 0ms; }
+.sidenav-sub[data-open="true"] .sidenav-subrow:nth-child(n + 8) { transition-delay: 168ms, 168ms, 0ms; }
+.sidenav-subrow:hover,
+.sidenav-subrow:focus-visible { color: var(--sn-fg); }
+.sidenav-subrow[data-active="true"] { color: var(--sn-fg); font-weight: 600; }
+
+.sidenav-dot {
+  flex: 0 0 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--sn-sub-muted);
+  transition: background-color 180ms ease;
+}
+.sidenav-subrow[data-active="true"] .sidenav-dot { background: var(--sn-accent); }
+.sidenav-sub[data-tone] .sidenav-dot { background: color-mix(in srgb, var(--sn-tone) 55%, transparent); }
+.sidenav-sub[data-tone] .sidenav-subrow[data-active="true"] .sidenav-dot { background: var(--sn-tone); }
+
+/* ── Footer ── */
+.sidenav-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 9px 14px;
+  border-top: 1px solid var(--sn-divider);
+}
+@keyframes sidenav-footer-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+/* Remounted on every expand/collapse (keyed on the state), so the swapped
+   footer layout fades in instead of snapping. The negative margins pull the
+   top border out to the sidebar edges, in line with the footer's own rule. */
+.sidenav-footer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 -9px;
+  padding: 10px 9px 0;
+  border-top: 1px solid var(--sn-divider);
+  animation: sidenav-footer-in 280ms ease both;
+}
+
+.sidenav-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--sn-line);
+  background: var(--sn-raised);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sn-muted);
+  cursor: pointer;
+  transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+.sidenav-chip:hover { color: var(--sn-fg); background: var(--sn-raised-hi); }
+.sidenav-chip:focus-visible { outline: 2px solid var(--sn-ring); outline-offset: 1px; }
+.sidenav[data-collapsed="true"] .sidenav-chip {
+  width: 32px;
+  margin: 0 auto;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+@keyframes sidenav-badge-pulse {
+  0%        { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-error) 55%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--color-error) 0%, transparent); }
+}
+.sidenav-badge {
+  margin-left: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-error);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  animation: sidenav-badge-pulse 2.2s ease-out infinite;
+}
+.sidenav-badge[data-dot="true"] {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  margin: 0;
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  padding: 0;
+  font-size: 0;
+}
+
+.sidenav-email {
+  font-size: 12px;
+  color: var(--sn-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidenav-seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 32px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--sn-line);
+  background: var(--sn-raised);
+}
+.sidenav-seg__thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sn-fg) 16%, transparent);
+  pointer-events: none;
+  transition: transform 300ms var(--sn-ease);
+}
+.sidenav-seg[data-index="1"] .sidenav-seg__thumb { transform: translateX(100%); }
+.sidenav-seg[data-index="2"] .sidenav-seg__thumb { transform: translateX(200%); }
+.sidenav-seg__btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sn-muted);
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+.sidenav-seg__btn:hover,
+.sidenav-seg__btn[aria-checked="true"] { color: var(--sn-fg); }
+.sidenav-seg__btn:focus-visible { outline: 2px solid var(--sn-ring); outline-offset: -2px; }
+
+.sidenav-iconbtn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--sn-line);
+  background: var(--sn-raised);
+  color: var(--sn-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+.sidenav-iconbtn:hover { color: var(--sn-fg); background: var(--sn-raised-hi); }
+.sidenav-iconbtn:focus-visible { outline: 2px solid var(--sn-ring); outline-offset: 1px; }
+.sidenav-iconbtn[data-ok="true"] { color: var(--color-success); }
+.sidenav-signout { flex: 1; width: auto; }
+.sidenav-signout:hover {
+  color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+}
+
+.sidenav-avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff; /* on the brand gradient, like every other brand-600 fill */
+  background: linear-gradient(135deg, var(--color-brand-600), var(--color-brand-500));
+}
+
+/* HRMS-0653: the brand tile is the user's avatar and opens their profile card. */
+.sidenav-logo--photo {
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 220ms ease;
+}
+.sidenav-logo--photo:hover {
+  transform: scale(1.06);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--color-brand-600) 40%, transparent);
+}
+.sidenav-logo--photo:active { transform: scale(0.94); }
+.sidenav-logo--photo:focus-visible { outline: 2px solid var(--sn-ring); outline-offset: 2px; }
+
+/* ── Compact sizing ──────────────────────────────────────────────────────────
+   Menu text, icons, rows and the GeoDraft brand are 75% of their original size
+   (row 36 -> 27px, icon tile 26 -> 20px, labels 13 -> 9.75px, brand name
+   17 -> 13px) and the expanded menu is 72% as wide (220 -> 176 -> 158px). The collapsed
+   rail is 51px (was 64px). SidebarNav computes the hover pill and active marker
+   offsets from the row heights (GEOMETRY there), so the two must be changed
+   together. These rules follow the base rules above and override them. */
+.sidenav-brand { padding-left: 16px; gap: 9px; }
+.sidenav-logo { width: 26px; height: 26px; font-size: 11px; }
+.sidenav-logo--photo > span { width: 100%; height: 100%; font-size: 10px; }
+.sidenav-brand-name { font-size: 13px; }
+.sidenav-brand-role { margin-top: 1.5px; font-size: 7.5px; letter-spacing: 0.75px; }
+.sidenav-label { max-width: 120px; }
+
+.sidenav-handle { top: calc((var(--app-header-h) - 20px) / 2); right: -10px; width: 20px; height: 20px; }
+.sidenav-handle > svg { width: 12px; height: 12px; }
+
+.sidenav-list { padding: 8px 7px 26px; }
+.sidenav-pill,
+.sidenav-marker { border-radius: 8px; }
+.sidenav-marker::before { top: 6px; bottom: 6px; width: 2px; }
+.sidenav-row { height: 27px; gap: 9px; padding: 0 9px; border-radius: 8px; font-size: 9.75px; }
+.sidenav-icon,
+.sidenav-icon[data-tone] { flex-basis: 20px; width: 20px; height: 20px; border-radius: 6px; }
+.sidenav-chev { flex-basis: 9px; width: 9px; height: 9px; }
+.sidenav-subrow { height: 22px; gap: 6px; padding: 0 9px 0 31px; border-radius: 8px; font-size: 9.5px; }
+.sidenav-sub::before { left: 16px; }
+.sidenav-dot { flex-basis: 4px; width: 4px; height: 4px; }
+
+.sidenav-footer { padding: 8px 7px 11px; gap: 8px; }
+.sidenav-footer-body { gap: 8px; margin: 0 -7px; padding: 8px 7px 0; }
+.sidenav-chip { height: 24px; padding: 0 8px; gap: 6px; border-radius: 7px; font-size: 9.75px; }
+.sidenav-chip > svg { width: 12px; height: 12px; }
+.sidenav[data-collapsed="true"] .sidenav-chip { width: 24px; }
+.sidenav-badge { min-width: 12px; height: 12px; padding: 0 4px; font-size: 8px; }
+.sidenav-email { font-size: 9px; }
+.sidenav-seg { height: 24px; padding: 2px; border-radius: 7px; }
+.sidenav-seg__thumb { top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3); }
+.sidenav-seg__btn > svg { width: 11px; height: 11px; }
+.sidenav-iconbtn { width: 24px; height: 24px; border-radius: 7px; font-size: 9px; }
+.sidenav-iconbtn > svg { width: 12px; height: 12px; }
+.sidenav-signout { width: auto; }
+.sidenav-avatar { width: 24px; height: 24px; font-size: 9px; }
+
+/* ── Sidebar on phones ───────────────────────────────────────────────────────
+   Below 640px the sidebar leaves the flex row: it is fixed, so the rail keeps
+   its width and the expanded menu floats over the page instead of squeezing it
+   (AppShell pads <main> by the rail). Rows are already the compact size above;
+   only the rail width (48px), menu width (156px) and the smaller brand text
+   differ. Desktop (640px and up) is unaffected. */
+@media (max-width: 639px) {
+  .sidenav {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    height: auto;
+    width: 156px;
+    max-width: calc(100vw - 56px);
+  }
+  .sidenav[data-collapsed="true"] { width: 48px; }
+  .sidenav[data-collapsed="false"] { box-shadow: 8px 0 22px rgb(0 0 0 / 0.35); }
+
+  .sidenav-brand { padding-left: 12px; gap: 8px; }
+  .sidenav-brand-name { font-size: 11px; }
+  .sidenav-brand-role { margin-top: 1px; font-size: 7px; letter-spacing: 0.6px; }
+  .sidenav-label { max-width: 99px; }
+}

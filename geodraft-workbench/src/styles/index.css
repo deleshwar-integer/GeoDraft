@@ -1,0 +1,137 @@
+@import "leaflet/dist/leaflet.css";
+@import "./tokens.css";
+@import "./portal-components.css";
+
+/* The workbench's own colour names, kept so existing modules (bg-panel, border-edge, text-muted ...) keep working.
+   Each one points at a production-portal token, so light and dark themes switch them together.
+   New code should use the portal tokens directly (surface-*, brand-*, success, warning, error). */
+@theme {
+  --color-canvas: var(--color-surface-50);
+  --color-panel: var(--color-surface-0);
+  --color-panel-deep: var(--color-surface-50);
+  --color-field: var(--color-surface-0);
+  --color-edge: var(--color-surface-200);
+  --color-ink: var(--color-surface-900);
+  --color-muted: var(--color-surface-500);
+  --color-accent: var(--color-brand-600);
+  --color-accent-ink: #ffffff;
+  --color-danger: var(--color-error);
+  --color-danger-fill: var(--color-error-bg);
+  --color-ok: var(--color-success);
+  --color-warn: var(--color-warning);
+
+  /* The two small text sizes the controls used to hard-code as text-[11px] and text-[13px]. As theme sizes they
+     follow the compact tool column below; an arbitrary px value would stay put. No line-height, so each element
+     keeps the one it inherited. */
+  --text-2xs: 0.6875rem;
+  --text-label: 0.8125rem;
+}
+
+@layer base {
+  html, body, #app {
+    height: 100%;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Skeleton shimmer (shared/ui/Skeleton), copied from the portal's tokens.css. */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.45; }
+}
+.skeleton { animation: skeleton-pulse 1.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; opacity: 0.7; }
+}
+
+/* The tool column (ToolPanel) runs a quarter smaller than the portal's defaults: every box, gap and control height is
+   0.75x, and the type is a step smaller (about 0.87x, so it stays readable). Tailwind computes spacing as
+   calc(var(--spacing) * n) and type from the --text-* sizes, so redefining them here resizes the column's whole
+   subtree, and the next control added to it, with no per-component sizes. Radix popovers and tooltips render in a
+   portal outside the column and keep the full size on purpose. Set the values back to the :root ones (0.25rem, and
+   the sizes in tokens.css) for the portal's density. */
+.tool-panel-compact {
+  --spacing: 0.1875rem;
+  --text-2xs: 0.625rem;
+  --text-xs: 0.6875rem;
+  --text-label: 0.71875rem;
+  --text-sm: 0.75rem;
+  --text-base: 0.875rem;
+  --radius-sm: 3px;
+  --radius-md: 7.5px;
+  --radius-lg: 9px;
+  --radius-xl: 12px;
+}
+
+/* GeoDraft's workbench surfaces and controls. */
+.geodraft-shell {
+  --workbench-fast: 150ms;
+  --color-surface-0: light-dark(#fff, #121212);
+  --color-surface-50: light-dark(#fafafa, #000);
+  --color-surface-100: light-dark(#f2f2f2, #1c1c1c);
+  --color-surface-200: light-dark(#eaeaea, #262626);
+  --color-surface-300: light-dark(#d8d8d8, #404040);
+  --color-surface-400: light-dark(#696969, #8a8a8a);
+  --color-surface-500: light-dark(#545454, #a6a6a6);
+  --color-surface-600: light-dark(#474747, #b8b8b8);
+  --color-surface-700: light-dark(#373737, #c8c8c8);
+  --color-surface-800: light-dark(#141414, #f2f2f2);
+  --color-surface-900: light-dark(#0f0f0f, #fff);
+  --color-brand-500: light-dark(#155adc, #82b4ff);
+  --color-sidebar-bg: var(--color-surface-0);
+  --color-sidebar-fg: var(--color-surface-900);
+  --color-sidebar-text: var(--color-surface-600);
+  --color-sidebar-text-sub: var(--color-surface-500);
+  --color-sidebar-text-faint: var(--color-surface-500);
+  --color-sidebar-border: var(--color-surface-200);
+  --color-panel: var(--color-surface-0);
+  --color-edge: var(--color-surface-200);
+  --color-muted: var(--color-surface-500);
+  --color-ink: var(--color-surface-900);
+  color: var(--color-surface-900);
+  font-family: var(--font-display);
+}
+
+.geodraft-shell .sidenav-logo {
+  background: var(--color-surface-900);
+  color: var(--color-surface-0);
+}
+
+.geodraft-shell .sidenav-icon[data-tone] {
+  background: transparent;
+  color: inherit;
+}
+
+.geodraft-edit-card {
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-100);
+  padding: calc(var(--spacing) * 4);
+}
+
+.geodraft-shell button {
+  transition-duration: var(--workbench-fast);
+}
+
+.geodraft-shell :is(button, summary):focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+/* On touch screens every button on the map is at least 44px tall. A checkbox is a button too but a small box; its
+   label row is the tap target, so the row gets the height and the box keeps its shape. */
+@media (pointer: coarse) {
+  .geodraft-map-toolbar button:not([role="checkbox"]) { min-height: 44px; }
+  .geodraft-map-toolbar label { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .geodraft-shell { --workbench-fast: 0ms; }
+  .geodraft-shell :is(.sidenav-pill, .sidenav-marker, .sidenav-seg__thumb) {
+    transition: none;
+  }
+}

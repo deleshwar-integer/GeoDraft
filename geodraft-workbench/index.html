@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232e4863'/%3E%3Cpath d='M6 24 C10 8 18 28 26 8' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='6' cy='24' r='2.5' fill='%23facc15'/%3E%3Ccircle cx='26' cy='8' r='2.5' fill='%23facc15'/%3E%3C/svg%3E">
+    <title>GeoDraft Workbench</title>
+    <!-- Applies a saved theme choice before first paint so a dark-theme user never sees a light flash.
+         Mirrors app/theme/ThemeProvider.tsx; the key must match STORAGE_KEY there. -->
+    <script>
+      (function () {
+        var stored;
+        try { stored = localStorage.getItem("geodraft-theme"); } catch (e) { /* use the default */ }
+        if (stored !== "system") {
+          document.documentElement.setAttribute("data-theme", stored === "light" ? "light" : "dark");
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

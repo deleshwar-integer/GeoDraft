@@ -1,0 +1,23 @@
+import { Spinner, Tooltip } from '../../../shared/ui';
+import { useRun } from '../../../modules/run';
+
+interface TopHeaderBarProps {
+  title: string;
+  description: string;
+}
+
+/** The portal's sticky page header: the current step on the left, the open run on the right. */
+export function TopHeaderBar({ title, description }: TopHeaderBarProps) {
+  const { runId, busy } = useRun();
+  return <header className="sticky top-0 z-40 flex h-[var(--app-header-h)] shrink-0 items-center gap-3 border-b border-surface-200 bg-surface-0 px-4">
+    <h1 className="text-lg font-semibold tracking-tight text-surface-900">{title}</h1>
+    <span className="hidden truncate text-xs text-surface-500 sm:inline">{description}</span>
+    <div className="ml-auto flex items-center gap-2 rounded-full border border-surface-200 bg-surface-50 px-3 py-1 text-xs">
+      {busy && <Spinner label="Working" />}
+      <span className="font-semibold uppercase tracking-wide text-surface-500">Run</span>
+      <Tooltip content={runId} side="bottom" align="end" size="sm">
+        <span className="font-mono text-surface-900">{runId ? runId.slice(0, 8) : 'none'}</span>
+      </Tooltip>
+    </div>
+  </header>;
+}

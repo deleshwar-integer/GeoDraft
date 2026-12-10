@@ -1,0 +1,30 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Workbench dependencies and build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+/geodraft-workbench/wasm/target/
+/geodraft-workbench/public/geometry/
+
+# Generated engine data
+cache/
+/automation_tool/output/*
+!/automation_tool/output/.gitkeep
+*.log

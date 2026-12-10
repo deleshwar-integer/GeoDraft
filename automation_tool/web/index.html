@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIS Extraction Workbench</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet-draw@1.0.4/dist/leaflet.draw.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet-draw@1.0.4/dist/leaflet.draw.js" defer></script>
+<link rel="stylesheet" href="/css/workbench.css">
+<header>
+  <h1>GIS Extraction Workbench</h1>
+  <p>Extract and review mapped roads and buildings for your project boundary.</p>
+</header>
+<main>
+  <section aria-labelledby="settings">
+    <form id="plat-upload" aria-labelledby="plat-heading">
+      <h2 id="plat-heading">Field measurements</h2>
+      <label for="plat-field">Field GeoPackage</label>
+      <input id="plat-field" name="field" type="file" accept=".gpkg,application/geopackage+sqlite3" required>
+      <label for="plat-unit">Field measurement unit</label>
+      <select id="plat-unit" name="field_unit" required>
+        <option value="">Select the unit</option>
+        <option value="ft">International feet (ft)</option>
+        <option value="us-ft">US survey feet (ftUS)</option>
+        <option value="m">Metres (m)</option>
+      </select>
+      <details>
+        <summary>Layer option</summary>
+        <label for="plat-layer">GeoPackage layer name</label>
+        <input id="plat-layer" name="layer" type="text" placeholder="Leave blank for a single layer">
+      </details>
+      <button id="plat-submit" type="submit">Scan and preview road lines</button>
+      <div id="plat-progress" hidden>
+        <progress id="plat-progress-bar" aria-label="Processing progress"></progress>
+        <p id="plat-progress-stage" role="status"></p>
+        <p id="plat-progress-time" class="hint"></p>
+      </div>
+      <p id="plat-status" role="status"></p>
+      <button id="plat-jump-compare" type="button" hidden>Compare PDF and GeoPackage</button>
+      <ul id="plat-artifacts" hidden></ul>
+    </form>
+    <h2 id="settings">Extraction settings</h2>
+    <form id="form" novalidate>
+      <fieldset id="plat-location-controls" hidden>
+        <legend>Project location from uploaded data</legend>
+        <label for="plat-location">Select a location</label>
+        <select id="plat-location" aria-describedby="plat-location-coordinates">
+          <option value="">Choose a suggested location</option>
+        </select>
+        <p id="plat-location-coordinates" class="hint" aria-live="polite"></p>
+      </fieldset>
+      <label for="boundary-type">Project boundary</label>
+      <select id="boundary-type">
+        <option value="draw">Draw or enter DA corners</option>
+        <option value="geojson">Upload GeoJSON</option>
+        <option value="image">Upload JPG or PNG with coordinates</option>
+      </select>
+      <p class="hint" id="boundary-hint">Upload the project boundary as GeoJSON.</p>
+      <input id="boundary" type="file" aria-label="Boundary file" accept=".geojson,.json,application/geo+json,application/json" aria-describedby="boundary-hint">
+      <fieldset>
+        <legend>CAD base point</legend>
+        <div class="coordinates">
+          <input id="base-lon" type="number" step="any" placeholder="Longitude" aria-label="Base point longitude">
+          <input id="base-lat" type="number" step="any" placeholder="Latitude" aria-label="Base point latitude">
+        </div>
+        <p class="hint">Enter WGS84 coordinates in decimal degrees or pick a point on the map.</p>
+        <button type="button" id="locate-base" disabled>Center map on base point</button>
+      </fieldset>
+      <div id="manual-boundary">
+        <label for="manual-corners">DA corner coordinates</label>
+        <p class="hint" id="corners-help">Enter one longitude, latitude pair per line in perimeter order, or draw the area on the map.</p>
+        <textarea id="manual-corners" rows="5" aria-describedby="corners-help" placeholder="Longitude, latitude"></textarea>
+        <button id="preview-manual" type="button">Preview DA boundary</button>
+      </div>
+      <div id="references" hidden>
+        <label for="reference-mode">Geographic reference mode</label>
+        <select id="reference-mode">
+          <option value="image_corners">Four image corners</option>
+          <option value="control_points">Matched reference points</option>
+        </select>
+        <p class="hint">Enter longitude, then latitude, for the image as displayed.</p>
+        <div id="corners"></div>
+        <label id="corner-check"><input id="confirmed" type="checkbox">These coordinates match the actual image corners.</label>
+        <div id="control-points" hidden>
+          <p class="hint">Focus a pixel field and click the image to fill that pair.</p>
+          <div id="matches"></div>
+          <button id="add-match" type="button">Add reference point</button>
+        </div>
+      </div>
+      <button id="convert" type="button" hidden>Preview boundary</button>
+      <label id="approval" hidden><input id="approved" type="checkbox">I reviewed the image outline and map alignment and approve this boundary for extraction.</label>
+      <fieldset id="cad-settings">
+        <legend>AutoCAD coordinate settings</legend>
+        <label for="crs-query">Find the GIS coordinate system used in AutoCAD</label>
+        <input id="crs-query" type="search" maxlength="160" placeholder="Coordinate system name or code">
+        <button id="crs-search" type="button">Search coordinate systems</button>
+        <label for="crs-result">GIS coordinate system</label>
+        <select id="crs-result" aria-describedby="crs-search-status">
+          <option value="auto">Automatic from project location</option>
+        </select>
+        <p id="crs-search-status" class="hint" role="status"></p>
+        <label for="cad-unit">Drawing unit used in AutoCAD</label>
+        <select id="cad-unit">
+          <option value="auto">Automatic from coordinate system</option>
+          <option value="metre">Metres (m)</option>
+          <option value="foot">International feet (ft)</option>
+          <option value="US survey foot">US survey feet (ftUS)</option>
+        </select>
+        <button id="crs-preview" type="button">Preview coordinate system</button>
+        <p id="crs-summary" class="hint" aria-live="polite"></p>
+        <button id="cad-regenerate" type="submit" hidden>Regenerate CAD from last run</button>
+      </fieldset>
+      <label for="network">Street network</label>
+      <select id="network">
+        <option value="all">All mapped ways</option>
+        <option value="all_public">Public ways</option>
+        <option value="drive">Driving</option>
+        <option value="drive_service">Driving and service roads</option>
+        <option value="walk">Walking</option>
+        <option value="bike">Cycling</option>
+      </select>
+      <label><input id="planning-widths" type="checkbox" checked> Estimate missing road widths for preliminary edges</label>
+      <div class="extraction-actions">
+        <button id="run" type="submit">Run Stage 1</button>
+        <button id="overture-run" type="submit">Run Stage 1 with Overture</button>
+      </div>
+    </form>
+    <p id="status" role="status">Ready to run.</p>
+    <pre id="log" aria-label="Extraction log" hidden></pre>
+  </section>
+  <section aria-labelledby="results">
+    <h2 id="results">Phase 1 ? Base layout</h2>
+    <div id="site-tools" aria-label="Project map tools" hidden>
+      <button type="button" id="pick-base" aria-pressed="false">Pick CAD base point</button>
+      <button type="button" id="draw-polygon" aria-pressed="false">Draw polygon</button>
+      <button type="button" id="draw-rectangle" aria-pressed="false">Drag rectangle</button>
+    </div>
+    <p class="hint" id="site-map-help" role="status">Loading the project map?</p>
+    <div id="site-map" aria-label="Project boundary and base point map" hidden></div>
+    <p class="map-credit">&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>
+    <h3 id="result-source" hidden></h3>
+    <p id="base-summary" class="base-summary" hidden></p>
+    <div id="metrics" hidden><dl></dl></div>
+    <ul id="warnings" hidden></ul>
+    <canvas id="image-preview" role="img" aria-label="Uploaded image and detected boundary outlines" hidden></canvas>
+    <div id="draft-view-actions" hidden>
+      <button id="draft-fullscreen" type="button">Full screen</button>
+    </div>
+    <div id="measurement-phase" hidden>
+      <h3>Phase 2: Measure and redraft</h3>
+      <p class="hint">On the map, choose Map measurements, then select a road and open a checkpoint.</p>
+      <p id="station-error" class="hint" role="alert" hidden></p>
+      <button id="redraft-stations" type="submit" form="form" hidden disabled>Redraft measured roads</button>
+    </div>
+    <details id="cad-export-layers" hidden>
+      <summary>Choose layers to export</summary>
+      <button id="cad-edges-only" type="button">ROW / BOC / EOC only</button>
+      <button id="cad-all-layers" type="button">Select all layers</button>
+      <button id="cad-pick-lines" type="button" aria-pressed="false">Exclude individual lines or arcs</button>
+      <button id="cad-undo-line" type="button" disabled>Undo last exclusion</button>
+      <button id="cad-restore-lines" type="button" disabled>Restore all lines</button>
+      <div id="cad-layer-options" role="group" aria-label="CAD export layers"></div>
+      <details id="cad-arc-list" hidden><summary>Choose individual BOC arcs</summary><div id="cad-arc-options"></div></details>
+      <p id="cad-layer-status" class="hint" role="status"></p>
+    </details>
+    <section id="stage2-panel" hidden aria-labelledby="stage2-heading">
+      <h3 id="stage2-heading">Stage 2 · Refine road layout</h3>
+      <div class="stage2-actions">
+        <label>Approach
+          <select id="stage2-approach">
+            <option value="classical">Approach 1 – Classical paired edge tracking</option>
+            <option value="native_subpixel">Approach 2 experiment – Classical native subpixel fallback</option>
+          </select>
+        </label>
+        <label>Allowed width mismatch (m)
+          <input id="stage2-width-mismatch" type="number" min="0" max="4" step=".1" value="2"
+            aria-describedby="stage2-width-hint"></label>
+        <button id="stage2-run" type="button" disabled>Run Stage 2</button>
+        <label><input id="stage2-compare" type="checkbox"> Compare Google Satellite and processing imagery</label>
+        <label id="stage2-toggle-label" hidden><input id="stage2-toggle" type="checkbox" disabled
+          aria-describedby="stage2-result-note"> Show corrected layout</label>
+      </div>
+      <p id="stage2-width-hint" class="hint">The supplied BOC width is never changed. Where the visible road is wider
+        or narrower than it by up to this amount, both BOC lines move together and the section is marked for review.
+        Enter 0 to accept exact-width curb pairs only.</p>
+      <details id="stage2-settings" hidden>
+        <summary>Refinement settings</summary>
+        <label>Native refinement
+          <select id="stage2-mode">
+            <option value="none">None – Existing baseline</option>
+            <option value="quadratic" selected>Quadratic interpolation</option>
+            <option value="zernike">Ramp-based Zernike moments</option>
+            <option value="pae">Partial-area effect</option>
+            <option value="hybrid">Hybrid Zernike + PAE</option>
+            <option value="adaptive">Adaptive algorithm selection</option>
+          </select>
+        </label>
+        <label>Disagreement tolerance (px) <input id="stage2-disagreement" type="number" min=".01" max="4" step=".01" value=".65"></label>
+        <label>Minimum LAB contrast <input id="stage2-min-contrast" type="number" min="1" max="255" step="1" value="10"></label>
+        <label>Maximum displacement (px) <input id="stage2-max-displacement" type="number" min=".01" max="4" step=".01" value="2"></label>
+        <label>Maximum review gap (m) <input id="stage2-road-gap" type="number" min="60" max="800" step="1" value="60"></label>
+        <label><input id="stage2-diagnostics" type="checkbox" checked> Include per-algorithm diagnostics</label>
+      </details>
+      <p id="stage2-phase" hidden></p>
+      <progress id="stage2-progress" aria-label="Stage 2 imagery windows checked" hidden></progress>
+      <p id="stage2-run-details" class="hint" hidden></p>
+      <p id="stage2-status" role="status"></p>
+      <p id="stage2-result-note" class="hint" hidden></p>
+      <p id="stage2-warning" class="hint" role="status" hidden></p>
+      <p id="stage2-source" class="hint"></p>
+    </section>
+    <div class="stage2-compare-grid">
+    <div id="result-map" class="map">
+      <div id="boundary-map" aria-label="Geographic boundary preview" hidden></div>
+      <div id="plat-result-map" aria-label="Plat line preview with street and satellite views" hidden></div>
+      <p id="empty">The map will appear after extraction.</p>
+      <iframe id="preview" title="GIS extraction preview" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
+    </div>
+      <section id="stage2-reference-panel" aria-label="Stage 2 imagery comparison" hidden>
+        <h4>Processing imagery</h4>
+        <p id="stage2-footprint-source" class="hint"></p>
+        <p id="stage2-google-status" class="hint" role="status"></p>
+        <p id="stage2-footprint-status" class="hint" role="status"></p>
+        <label class="stage2-google-option"><input id="stage2-google-capture" type="checkbox">
+          Capture the Google Satellite view of the yellow box and compare it pixel by pixel</label>
+        <p class="hint">Comparison only. Google pixels stay in temporary memory, never feed BOC detection and
+          never reach the DXF. Turning this on confirms that your Google Maps Platform terms allow analysing this imagery.</p>
+        <p id="stage2-google-capture-status" class="hint" role="status"></p>
+        <div class="stage2-pair">
+          <figure><figcaption id="stage2-footprint-caption">Processing imagery</figcaption>
+            <img id="stage2-footprint" alt="North-up crop of the aerial imagery inside the yellow box" hidden></figure>
+          <figure id="stage2-google-figure" hidden><figcaption id="stage2-google-caption"></figcaption>
+            <img id="stage2-google-image" alt="Google Satellite crop of the same yellow box" hidden></figure>
+          <figure id="stage2-edge-figure" hidden>
+            <figcaption>Edge overlap · cyan processing only · orange Google only · white both</figcaption>
+            <img id="stage2-edge-image" alt="Edges found in the processing imagery and in Google Satellite"></figure>
+          <figure id="stage2-blend-figure" hidden><figcaption>Blend · processing imagery to Google</figcaption>
+            <div class="stage2-blend"><img id="stage2-blend-base" alt=""><img id="stage2-blend-top" alt=""></div>
+            <input id="stage2-blend" type="range" min="0" max="100" value="50"
+              aria-label="Blend between the processing imagery and Google Satellite"></figure>
+        </div>
+        <p id="stage2-google-verdict" role="status" hidden></p>
+        <ul id="stage2-google-metrics"></ul>
+        <p id="stage2-google-credit" class="hint"></p>
+      </section>
+    </div>
+    <p class="map-credit">&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>
+    <p><a id="cad-dxf" download hidden>Download Stage 1 DXF</a></p>
+    <a id="cad-package" download hidden>Download AutoCAD package (DXF + geolocation)</a>
+    <p><a id="stage2-dxf" download hidden>Download Stage 2 comparison DXF</a></p>
+    <details id="stage2-details" hidden>
+      <summary>Stage 2 detection report</summary>
+      <p id="stage2-image-caption" class="hint"></p>
+      <img id="stage2-thumbnail" alt="Road-aligned processing imagery from the latest readable native window" hidden>
+      <ul id="stage2-metrics"></ul>
+      <a id="stage2-report" download hidden>Download detection report</a>
+      <section id="stage2-workbench" aria-labelledby="stage2-workbench-heading" hidden>
+        <h4 id="stage2-workbench-heading">Section workbench</h4>
+        <div class="stage2-actions">
+          <label>Section <select id="stage2-section"></select></label>
+          <button id="stage2-focus-section" type="button">Show section on map</button>
+          <label>Analytical layer <select id="stage2-analysis-layer"></select></label>
+        </div>
+        <div class="stage2-image-grid">
+          <figure><figcaption id="stage2-raw-caption">Original road strip</figcaption>
+            <img id="stage2-raw-image" alt="Original RGB road strip" hidden></figure>
+          <figure><figcaption id="stage2-enhanced-caption">Enhanced road strip</figcaption>
+            <img id="stage2-enhanced-image" alt="Enhanced candidate imagery" hidden></figure>
+        </div>
+        <p id="stage2-analysis-caption" class="hint"></p>
+        <canvas id="stage2-analysis-map" width="64" height="20" aria-label="Analytical road-strip layer" hidden></canvas>
+        <ul id="stage2-section-metrics"></ul>
+        <ol id="stage2-attempts" aria-label="Processing attempts"></ol>
+      </section>
+      <details id="stage2-field" hidden>
+        <summary>Field validation</summary>
+        <label>Independent reference JSON <input id="stage2-field-file" type="file" accept=".json,application/json"></label>
+        <div class="stage2-actions">
+          <label>Median limit (m) <input id="stage2-field-median" type="number" value=".25" min=".01" step=".01"></label>
+          <label>P95 limit (m) <input id="stage2-field-p95" type="number" value=".50" min=".01" step=".01"></label>
+          <label>Minimum stations <input id="stage2-field-stations" type="number" value="20" min="1" step="1"></label>
+          <label>Minimum roads <input id="stage2-field-roads" type="number" value="2" min="1" step="1"></label>
+        </div>
+        <button id="stage2-field-run" type="button">Evaluate field references</button>
+        <p id="stage2-field-status" role="status"></p>
+        <ul id="stage2-field-results"></ul>
+      </details>
+      <details id="stage2-review" hidden>
+        <summary>Review trial BOC proposals</summary>
+        <div id="stage2-decisions"></div>
+        <button id="stage2-submit-review" type="button">Save decisions and rebuild accepted BOCs</button>
+        <p id="stage2-review-status" role="status"></p>
+        <a id="stage2-approved-dxf" download hidden>Download QC-approved DXF</a>
+      </details>
+      <section id="stage2-experiment" hidden aria-label="Native subpixel evidence">
+        <fieldset id="stage2-layers"><legend>Comparison layers</legend></fieldset>
+        <p><a id="stage2-reference" download="stage2-reference.geojson">Download geographic reference</a>
+          · <a id="stage2-diagnostics-file" download="stage2-stations.json">Download station diagnostics</a></p>
+        <h4>Native pixel inspection</h4>
+        <label>Road window <select id="stage2-window"></select></label>
+        <label>Station <select id="stage2-station"></select></label>
+        <label>Side <select id="stage2-side"><option value="right">Right</option><option value="left">Left</option></select></label>
+        <canvas id="stage2-pixels" width="200" height="200" hidden aria-label="Native curb patch and search normal"></canvas>
+        <canvas id="stage2-gradient" width="280" height="80" hidden aria-label="Gradient response along the native search normal"></canvas>
+        <p id="stage2-inspection" class="hint" role="status"></p>
+      </section>
+    </details>
+    <p id="plat-pick-map-status" class="hint" role="status" hidden></p>
+    <div id="plat-comparison" aria-labelledby="plat-comparison-heading" hidden>
+      <h3 id="plat-comparison-heading">Compare PDF and GeoPackage</h3>
+      <p id="plat-compare-summary" class="hint" role="status"></p>
+      <div class="plat-compare-grid">
+        <div class="plat-compare-source">
+          <h4>PDF callouts</h4>
+          <label for="plat-sheet-filter">Sheet</label>
+          <select id="plat-sheet-filter"></select>
+          <label for="plat-callout-filter">Search text, number or type</label>
+          <input id="plat-callout-filter" type="search" placeholder="Example: 60 or radius">
+          <label><input id="plat-radii-only" type="checkbox"> Radius callouts only</label>
+          <p id="plat-callout-count" class="hint"></p>
+          <div class="plat-compare-table" tabindex="0" aria-label="PDF callouts">
+            <table><thead><tr><th scope="col">Extracted text</th><th scope="col">Type hint</th><th scope="col">Select</th></tr></thead>
+              <tbody id="plat-callout-rows"></tbody></table>
+          </div>
+        </div>
+        <div class="plat-compare-source">
+          <h4>GeoPackage measurements</h4>
+          <label for="plat-field-filter">Road</label>
+          <select id="plat-field-filter"></select>
+          <p id="plat-field-count" class="hint"></p>
+          <div class="plat-compare-table" tabindex="0" aria-label="GeoPackage measurements">
+            <table><thead><tr><th scope="col">Road / point</th><th scope="col">ROW</th><th scope="col">BOC</th>
+              <th scope="col">EOC</th><th scope="col">BOC offset</th><th scope="col">Select</th></tr></thead>
+              <tbody id="plat-field-rows"></tbody></table>
+          </div>
+        </div>
+      </div>
+      <form id="plat-manual-compare">
+        <h4>Manual comparison</h4>
+        <p class="hint">Check that both values describe the same feature at the same road section.</p>
+        <p id="plat-manual-sources" class="hint"></p>
+        <a id="plat-open-sheet" target="_blank" rel="noopener" hidden>Open selected PDF page</a>
+        <button id="plat-show-corner" type="button" hidden>Show matched junction on map</button>
+        <button id="plat-pick-curve" type="button" hidden>Pick corner tangents on map</button>
+        <div id="plat-source-preview" hidden>
+          <canvas id="plat-callout-crop" role="img" aria-label="Selected callout on the scanned plat"></canvas>
+        </div>
+        <div class="plat-compare-inputs">
+          <div><label for="plat-compare-type">Measurement</label>
+            <select id="plat-compare-type">
+              <option value="row_width">ROW width</option><option value="boc_width">BOC width</option>
+              <option value="eoc_width">EOC width</option><option value="boc_offset">BOC offset (to RL)</option>
+            </select></div>
+          <div><label for="plat-confirmed-value">Confirmed PDF value</label>
+            <input id="plat-confirmed-value" type="number" step="any" min="0" required></div>
+          <div><label for="plat-confirmed-unit">PDF unit</label>
+            <select id="plat-confirmed-unit" required><option value="">Select the unit</option>
+              <option value="ft">International feet (ft)</option><option value="us-ft">US survey feet (ftUS)</option>
+              <option value="m">Metres (m)</option>
+            </select></div>
+        </div>
+        <button type="submit" id="plat-compare-button" disabled>Compare selected values</button>
+        <output id="plat-manual-result" aria-live="polite"></output>
+      </form>
+      <div id="plat-reviewed-comparison" hidden>
+        <h4>Reviewed ROW checks</h4>
+        <p id="plat-reviewed-count" class="hint"></p>
+        <div class="plat-compare-table" tabindex="0" aria-label="Reviewed ROW checks">
+          <table><thead><tr><th scope="col">Road / point</th><th scope="col">Plat source</th>
+            <th scope="col">PDF</th><th scope="col">Field</th><th scope="col">Difference</th>
+            <th scope="col">Status</th></tr></thead><tbody id="plat-reviewed-rows"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="/js/workbench.js"></script>
+<script src="/js/plat-comparison.js"></script>
+<script src="/js/stage-comparison.js" defer></script>
+</html>
