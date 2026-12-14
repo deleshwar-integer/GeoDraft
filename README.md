@@ -28,3 +28,4 @@ Set-Location .\automation_tool
 Add your keys to `automation_tool/.env` and restart the running services. See [the environment template](automation_tool/.env.example) for variable names. Google satellite imagery uses the Map Tiles API. Set a separate, referrer-restricted browser key for Maps JavaScript API and Street View. The Claude key is for plat PDF reading. Basic OpenStreetMap extraction and editing work with the template left blank.
 
 The setup installs the standard Python and Node dependencies. Optional SAM2 and other Python features have separate requirements files under `automation_tool/`. The Workbench can use its TypeScript geometry worker immediately. To enable the optional Rust worker, see the [Workbench setup](geodraft-workbench/README.md).
+# GeoDraft
