@@ -42,5 +42,5 @@ export interface Selection {
   vertices: VertexSelection;
 }
 
-export type EditorTool = 'select' | 'draw' | 'cut' | 'corner' | 'replica';
+export type EditorTool = 'select' | 'draw' | 'cut' | 'corner' | 'replica' | 'cul-de-sac';
 export type DrawMode = 'straight' | 'smooth' | 'arc' | 'radius';

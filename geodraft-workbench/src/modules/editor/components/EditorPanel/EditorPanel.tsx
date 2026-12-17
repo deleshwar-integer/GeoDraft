@@ -1,9 +1,11 @@
 import { INTERSECTION_COPIES, intersectionCopies, type ReplicaMode } from '../../lib/replicate-line';
 import { Copy, FlipHorizontal2, RotateCw } from 'lucide-react';
+import { culDeSacEdit } from '../../lib/cul-de-sac';
 import { touchedLineIds } from '../../lib/document-ops';
 import { useState } from 'react';
 import { Button, ConfirmDialog, Notice, SectionLabel, Skeleton, SkeletonRegion } from '../../../../shared/ui';
 import { useRun } from '../../../run';
+import { CulDeSacControls } from './CulDeSacControls';
 import { CornerControls } from './CornerControls';
 import { DrawControls } from '../DrawControls';
 import { EditActions } from '../EditActions';
@@ -17,6 +19,10 @@ export function EditorPanel() {
   const { runId } = useRun();
   const { state, dispatch, saveFailed, saveEdits, revertToExtracted } = useEditor();
   const selected = touchedLineIds(state.selection);
+  const culCandidates=selected.filter(id=>state.doc.lines[id]?.properties.cul_de_sac
+    || Array.isArray(state.doc.lines[id]?.properties.source_line_ids));
+  const culId=culCandidates.length===1?culCandidates[0]:null;
+  const canEditCul=culId ? !!culDeSacEdit(state.doc,culId) : false;
   const canReplicate = state.tool === 'select' && selected.length === 1;
   const ready = !!runId && state.doc.layers.length > 0;
   const [lastSaved, setLastSaved] = useState<typeof state.doc | null>(null);
@@ -46,9 +52,15 @@ export function EditorPanel() {
     <section className="geodraft-edit-card grid gap-3" aria-label="Road editing tools">
       <SectionLabel>Road editing tools</SectionLabel>
       <ToolModeSwitch disabled={!ready} />
+      {state.tool==='select' && culId && <>
+        <Button size="sm" variant="secondary" disabled={!canEditCul}
+          onClick={()=>dispatch({type:'begin-cul-edit',id:culId})}>Edit cul-de-sac</Button>
+        {!canEditCul && <Notice tone="warn">This bulb or its linked road edges have been changed separately. Create a new cul-de-sac fit using the current edges.</Notice>}
+      </>}
       {state.tool === 'draw' && ready && <DrawControls />}
       {state.tool === 'cut' && ready && <Notice>{state.cutStart ? 'Click the second cut point on the highlighted line. Esc cancels.' : 'Click the first cut point anywhere on a line.'}</Notice>}
       {state.tool === 'corner' && ready && <CornerControls />}
+      {state.tool === 'cul-de-sac' && ready && <CulDeSacControls />}
       {replica?.mode === 'intersection' && state.tool === 'replica' && <>
         <Notice>{!replica.anchor ? 'Click the intersection center where the two road axes meet.'
           : replica.axes.length < 2 ? `Click a point along the centerline of road ${replica.axes.length + 1}.`

@@ -143,3 +143,42 @@ def test_unknown_run_is_not_found(tmp_path):
     with pytest.raises(BoundaryError) as error:
         build_manual_draft(tmp_path, {"road_left_edges": collection(ORIGINAL_EDGE)})
     assert error.value.http_status == 404
+
+
+def test_cul_de_sac_exports_four_tangent_native_arcs(run_folder):
+    from math import atan2, cos, sin, pi, sqrt
+    from pyproj import Transformer
+
+    # Same analytic construction as the editor: R=15m, half-road=5m, entry=4.572m.
+    radius, entry, half = 15.0, 4.572, 5.0
+    setback = sqrt((radius + entry)**2 - (half + entry)**2)
+    upper_center = (-setback, half + entry)
+    upper_contact = tuple(v * radius / (radius + entry) for v in upper_center)
+    angle = atan2(upper_contact[1], upper_contact[0])
+    project = Transformer.from_crs(32616, 4326, always_xy=True)
+    origin = Transformer.from_crs(4326, 32616, always_xy=True).transform(-87.646, 41.884)
+
+    def arc(center, r, start, sweep):
+        return [list(project.transform(
+            origin[0] + center[0] + r*cos(start+sweep*i/40),
+            origin[1] + center[1] + r*sin(start+sweep*i/40),
+        )) for i in range(41)]
+
+    first = arc(upper_center, entry, -pi/2, angle-pi+pi/2)
+    bulb_a = arc((0, 0), radius, angle, -angle)
+    bulb_b = arc((0, 0), radius, 0, -angle)
+    last = arc((-setback, -half-entry), entry, pi-angle, angle-pi/2)
+    arcs = [first, bulb_a, bulb_b, last]
+    # Share identical endpoints as the editor does; independent sin/cos evaluations can differ.
+    for previous, following in zip(arcs, arcs[1:]):
+        following[0] = previous[-1]
+    path = [*first, *bulb_a[1:], *bulb_b[1:], *last[1:]]
+    dxf, _, _ = build_manual_draft(run_folder, {
+        "plat_boc_edges": collection(path, source="manual_cul_de_sac", corner_fit_arcs=arcs),
+    })
+    drawing = read_dxf(dxf)
+    polyline = drawing.modelspace().query('LWPOLYLINE[layer=="PLAT_BOC"]').first
+    assert len(polyline) == 5
+    bulges = [point[0] for point in polyline.get_points("b")]
+    assert bulges[0] > 0 and bulges[1] < 0 and bulges[2] < 0 and bulges[3] > 0
+    assert len(list(polyline.virtual_entities())) == 4

@@ -74,7 +74,7 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
     };
   }, [map]);
 
-  const { doc, selection, cutStart, cornerPicks, cornerRadiusFt } = state;
+  const { doc, selection, cutStart, cornerPicks, cornerRadiusFt, culEditingId, tool } = state;
   useEffect(() => {
     if (!active || !cornerPicks.length) return;
     const overlay = L.layerGroup().addTo(map);
@@ -102,6 +102,8 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
     for (const id of doc.order) {
       const line = doc.lines[id];
       if (!visible.has(line.layer)) continue;
+      if(tool==='cul-de-sac' && culEditingId && (id===culEditingId
+        || (doc.lines[culEditingId]?.properties.source_line_ids as string[] | undefined)?.includes(id))) continue;
       shown.add(id);
       const selected = touched.has(id) || cutStart?.lineId === id;
       let entry = entries.current.get(id);
@@ -111,6 +113,14 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
           const current = latest.current;
           if (!activeRef.current || (current.tool === 'draw' || current.tool === 'replica')) return;
           L.DomEvent.stopPropagation(event);
+          if (current.tool === 'cul-de-sac') {
+            if (current.culPicks.length === 2) dispatch({ type: 'cul-point', point: [event.latlng.lng,event.latlng.lat] });
+            else {
+              const hit = closestCutPoint(map,current.doc.lines[id].points,map.project(event.latlng));
+              if (hit) dispatch({type:'cul-pick',pick:{lineId:id,segment:hit.position.segment,point:hit.point}});
+            }
+            return;
+          }
           if (current.tool === 'corner') {
             const hit = closestCutPoint(map, current.doc.lines[id].points, map.project(event.latlng));
             if (hit) dispatch({ type: 'corner-pick', pick: { lineId: id, segment: hit.position.segment, point: hit.point } });
@@ -146,7 +156,7 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
       target.removeLayer(entry.polyline);
       entries.current.delete(id);
     }
-  }, [map, doc, selection, cutStart, visible, dispatch, latest, activeRef]);
+  }, [map, doc, selection, cutStart, visible, dispatch, latest, activeRef, culEditingId, tool]);
 
   return entries;
 }

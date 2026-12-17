@@ -1,3 +1,4 @@
+import { useCulDeSacTool } from '../../hooks/useCulDeSacTool';
 import '../../styles/editor-handles.css';
 import { useReplicaTool } from '../../hooks/useReplicaTool';
 import { useDrawTool } from '../../hooks/useDrawTool';
@@ -18,6 +19,7 @@ export function EditorLayer({ active }: EditorLayerProps) {
   const lines = useEditableLines(visible, active);
   useVertexHandles(lines, visible, active);
   useDrawTool(visible, active);
+  useCulDeSacTool(visible, active);
   useReplicaTool(visible, active);
   useMapGestures(visible, active);
   useEditorShortcuts(active);

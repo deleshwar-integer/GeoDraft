@@ -35,6 +35,12 @@ export function ToolModeSwitch({ disabled }: { disabled: boolean }) {
         <Scissors size={16} aria-hidden /> Cut
       </Button>
     </Hint>
+    <Hint content="Fit a cul-de-sac bulb to two road edges and three boundary points">
+      <Button variant="secondary" size="sm" disabled={disabled} pressed={state.tool === 'cul-de-sac'}
+        onClick={() => dispatch({type:'set-tool',tool:'cul-de-sac'})}>
+        <Circle size={16} aria-hidden /> Cul-de-sac
+      </Button>
+    </Hint>
     <Hint content="Fit a tangent arc between two road edges">
       <Button variant="secondary" size="sm" disabled={disabled} pressed={state.tool === 'corner'}
         onClick={() => dispatch({ type: 'set-tool', tool: 'corner' })}>

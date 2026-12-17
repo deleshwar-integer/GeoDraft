@@ -1,3 +1,5 @@
+import { localFrame } from '../../../shared/lib/geo-math';
+import { culDeSacEdit, fitCulDeSac, type CulOptions } from '../lib/cul-de-sac';
 import type { FeatureCollection } from 'geojson';
 import type { LngLat } from '../../../shared/types/geo';
 import { intersectionCopies, replicateLine, type ReplicaMode } from '../lib/replicate-line';
@@ -27,6 +29,10 @@ export interface EditorState {
   drawMode: DrawMode;
   radiusCurve: RadiusCurve;
   replica: { id: string; mode: ReplicaMode; anchor?: LngLat; axes: LngLat[]; skipped: number[] } | null;
+  culEditingId: string | null;
+  culPicks: CornerPick[];
+  culPoints: LngLat[];
+  culOptions: CulOptions;
   cornerPicks: CornerPick[];
   cornerRadiusFt: string;
   cutStart: { lineId: string; position: CutPoint; point: LngLat } | null;
@@ -58,6 +64,14 @@ export type EditorAction =
   | { type: 'toggle-intersection-copy'; index: number }
   | { type: 'undo-intersection-pick' }
   | { type: 'apply-intersection-copies' }
+  | { type: 'begin-cul-edit'; id: string }
+  | { type: 'cul-move-point'; index: number; point: LngLat }
+  | { type: 'cul-move-center'; point: LngLat }
+  | { type: 'cul-pick'; pick: CornerPick }
+  | { type: 'cul-point'; point: LngLat }
+  | { type: 'cul-options'; options: CulOptions }
+  | { type: 'cul-back' }
+  | { type: 'apply-cul' }
   | { type: 'corner-pick'; pick: CornerPick }
   | { type: 'corner-radius'; radius: string }
   | { type: 'apply-corner' }
@@ -82,6 +96,10 @@ export const initialEditorState: EditorState = {
   tool: 'select',
   drawMode: 'radius',
   replica: null,
+  culEditingId: null,
+  culPicks: [],
+  culPoints: [],
+  culOptions: { bulbFt: '', entryFt: '15' },
   cornerPicks: [],
   cornerRadiusFt: '',
   radiusCurve: { radius: '', side: 1 },
@@ -151,7 +169,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       };
 
     case 'set-tool':
-      return { ...state, tool: action.tool, draft: [], replica: null, cutStart: null, cornerPicks: [], cornerRadiusFt: '' };
+      return { ...state, tool: action.tool, culEditingId: null, culPicks: [], culPoints: [], draft: [], replica: null, cutStart: null, cornerPicks: [], cornerRadiusFt: '' };
 
     case 'set-draw-mode':
       return { ...state, drawMode: action.mode, draft: [] };
@@ -264,6 +282,49 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return { ...commit(state, doc, { lineIds, vertices: {} }), tool: 'select', replica: null };
     }
 
+
+
+    case 'begin-cul-edit': {
+      const saved=culDeSacEdit(state.doc,action.id);
+      if(!saved) return state;
+      return {...state,tool:'cul-de-sac',culEditingId:action.id,culPicks:saved.picks,
+        culPoints:saved.clicks,culOptions:saved.options,cutStart:null,cornerPicks:[],replica:null,draft:[]};
+    }
+    case 'cul-move-point': {
+      if(state.tool!=='cul-de-sac' || state.culPoints.length!==3 || action.index<0 || action.index>=3) return state;
+      const fit=fitCulDeSac(state.doc,state.culPicks,state.culPoints,state.culOptions,state.culEditingId);
+      const controls=fit.bulbPoints.length===3?fit.bulbPoints:state.culPoints;
+      return {...state,culPoints:controls.map((p,i)=>i===action.index?action.point:p),
+        culOptions:{...state.culOptions,bulbFt:''}};
+    }
+    case 'cul-move-center': {
+      if(state.tool!=='cul-de-sac') return state;
+      const fit=fitCulDeSac(state.doc,state.culPicks,state.culPoints,state.culOptions,state.culEditingId);
+      if(!fit.center) return state;
+      const frame=localFrame(fit.center);
+      const delta=frame.toLocal(action.point);
+      const culPoints=state.culPoints.map(p=>{
+        const xy=frame.toLocal(p);
+        return frame.toLngLat(xy[0]+delta[0],xy[1]+delta[1]);
+      });
+      return {...state,culPoints};
+    }
+    case 'cul-pick':
+      if (state.tool !== 'cul-de-sac' || state.culPicks.length >= 2 || state.culPicks.some(p=>p.lineId===action.pick.lineId)) return state;
+      return { ...state, culPicks: [...state.culPicks,action.pick] };
+    case 'cul-point':
+      return state.tool==='cul-de-sac' && state.culPicks.length===2 && state.culPoints.length<3
+        ? { ...state, culPoints:[...state.culPoints,action.point] } : state;
+    case 'cul-options':
+      return { ...state, culOptions:action.options };
+    case 'cul-back':
+      return state.culPoints.length ? { ...state,culPoints:state.culPoints.slice(0,-1) }
+        : state.culEditingId ? state : { ...state,culPicks:state.culPicks.slice(0,-1) };
+    case 'apply-cul': {
+      const result = state.tool==='cul-de-sac' && fitCulDeSac(state.doc,state.culPicks,state.culPoints,state.culOptions,state.culEditingId).apply?.();
+      if (!result) return state;
+      return { ...commit(state,result.doc,{lineIds:result.selected,vertices:{}}),tool:'select',culEditingId:null,culPicks:[],culPoints:[] };
+    }
     case 'corner-pick': {
       if (state.tool !== 'corner') return state;
       const picks = state.cornerPicks.length === 2 ? [] : state.cornerPicks;
