@@ -147,6 +147,8 @@ def main():
                 export_graphml(staging / "road_network.graphml", graph)
             export_geojson(staging / "engineering_road_inputs.geojson", engineering_roads)
             export_geojson(staging / "engineering_building_inputs.geojson", engineering_buildings)
+            from engine.sources.parcels.service import save_run_parcels
+            save_run_parcels(staging, boundary, report, options)
             print("[5/5] Generating map preview and report...", flush=True)
             save_engineering(staging, engineering_roads, engineering_buildings,
                               boundary, report, options, projection)

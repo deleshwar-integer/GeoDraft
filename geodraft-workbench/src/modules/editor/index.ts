@@ -1,5 +1,10 @@
+export { MapViewControls } from './components/EditorLayer/MapViewControls';
 export { EditorLayer } from './components/EditorLayer';
 export { EditorPanel } from './components/EditorPanel';
 export { collectionsFromDocument } from './lib/features';
-export { EDITABLE_LAYERS, isEditableLayer, type EditableLayerId } from './lib/types';
-export { EditorProvider, useEditor } from './state/EditorProvider';
+export { addLine, removeLines } from './lib/document-ops';
+export { LineIndex } from './lib/line-index';
+export { basisOf, checkResult, type ResultBasis, type ResultCheck } from './lib/result-basis';
+export { EDITABLE_LAYERS, isEditableLayer, type EditableLayerId, type EditorDocument, type EditorLine, type Selection } from './lib/types';
+export { SavingNotices } from './components/EditorPanel/SavingNotices';
+export { EditorProvider, useEditor, useSaving } from './state/EditorProvider';

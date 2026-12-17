@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FeatureCollection } from 'geojson';
-import { collectionsFromDocument, useEditor } from '../../editor';
+import { basisOf, checkResult, collectionsFromDocument, useEditor } from '../../editor';
 import { useRun } from '../../run';
+import { draftedObjects, useSmartDrafting } from '../../smart-drafting';
 import { exportManualDraft, type DraftFormat } from '../api/export-api';
+import { leftOutNotes } from '../lib/left-out';
 import { saveBlob } from '../lib/save-file';
 
 export interface ExportMessage {
@@ -12,27 +14,33 @@ export interface ExportMessage {
 
 /** Export the edited road lines as a CAD file from the engine, or as plain GeoJSON. */
 export function useDraftExport() {
-  const { runId } = useRun();
+  const { runId, catalog } = useRun();
   const { state, dispatch } = useEditor();
+  const { enabled: drafting } = useSmartDrafting();
   const [exporting, setExporting] = useState(false);
+  const [allLayers, setAllLayers] = useState(false);
   const [message, setMessage] = useState<ExportMessage | null>(null);
+  const newest = useRef(state.doc);
+  useEffect(() => { newest.current = state.doc; });
   const ready = !!runId && state.runId === runId && state.doc.layers.length > 0;
 
   const exportCad = useCallback(async (format: DraftFormat) => {
     if (!ready) return;
     setExporting(true);
     setMessage(null);
+    const basis = basisOf(state.doc, 'export');
     try {
-      const { blob, filename } = await exportManualDraft(runId, collectionsFromDocument(state.doc), format);
+      const { blob, filename } = await exportManualDraft(runId, collectionsFromDocument(state.doc), format, drafting ? draftedObjects(state.doc) : [], allLayers);
       saveBlob(blob, filename);
-      dispatch({ type: 'mark-exported' });
-      setMessage({ text: `Saved ${filename}.`, tone: 'ok' });
+      dispatch({ type: 'mark-exported', revision: basis.revision });
+      const complete = checkResult(basis, newest.current).status === 'CURRENT';
+      setMessage({ text: `Saved ${filename}.${complete ? '' : ' Edits you made during the export are not in it.'}`, tone: 'ok' });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : String(error), tone: 'error' });
     } finally {
       setExporting(false);
     }
-  }, [ready, runId, state.doc, dispatch]);
+  }, [ready, runId, state.doc, dispatch, drafting, allLayers]);
 
   const exportGeoJson = useCallback(() => {
     if (!ready) return;
@@ -43,5 +51,6 @@ export function useDraftExport() {
     setMessage({ text: 'Saved the edited lines as GeoJSON.', tone: 'ok' });
   }, [ready, runId, state.doc]);
 
-  return { ready, exporting, message, exportCad, exportGeoJson, dirty: state.dirty };
+  const notes = ready && !allLayers ? leftOutNotes(state.doc, catalog.map(entry => entry.name)) : [];
+  return { ready, exporting, message, notes, allLayers, setAllLayers, exportCad, exportGeoJson, dirty: state.dirty };
 }

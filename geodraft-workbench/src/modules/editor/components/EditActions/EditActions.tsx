@@ -1,3 +1,5 @@
+import { culDeSacOwners } from '../../lib/cul-de-sac';
+import { touchedLineIds } from '../../lib/document-ops';
 import { Button, Hint } from '../../../../shared/ui';
 import { countSelectedVertices } from '../../lib/document-ops';
 import { useEditor } from '../../state/EditorProvider';
@@ -6,6 +8,8 @@ export function EditActions({ disabled }: { disabled: boolean }) {
   const { state, dispatch } = useEditor();
   const { selection, past, future } = state;
   const hasLines = selection.lineIds.length > 0 || Object.keys(selection.vertices).length > 0;
+  const managed=culDeSacOwners(state.doc);
+  const hasManaged=touchedLineIds(selection).some(id=>managed.has(id));
   const vertices = countSelectedVertices(selection);
 
   return <div className="grid grid-cols-2 gap-1.5">
@@ -16,7 +20,7 @@ export function EditActions({ disabled }: { disabled: boolean }) {
       <Button variant="secondary" size="sm" disabled={disabled || !future.length} onClick={() => dispatch({ type: 'redo' })}>Redo</Button>
     </Hint>
     <Hint content="Add points so the selected line bends smoothly through its current points.">
-      <Button variant="secondary" size="sm" disabled={disabled || !hasLines} onClick={() => dispatch({ type: 'smooth-selection' })}>
+      <Button variant="secondary" size="sm" disabled={disabled || !hasLines || (hasManaged&&!state.showVertexPoints)} onClick={() => dispatch({ type: 'smooth-selection' })}>
         Smooth curve
       </Button>
     </Hint>

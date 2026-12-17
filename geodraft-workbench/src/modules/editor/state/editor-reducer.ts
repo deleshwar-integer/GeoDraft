@@ -1,7 +1,20 @@
+import { isRoadCenter } from '../lib/boc-alignment';
+import { referenceGap, type RowFieldReference } from '../lib/row-field-reference';
+import { applyRowOffset, bocOffsetSource, detectRowGap, type RowOffsetOptions } from '../lib/row-offset';
+import { changeSavedCurve, type CurveChange } from '../lib/saved-curves';
+import { revisionOf, withLayersFrom } from '../../../../shared/draft/draft-document';
+import type { DraftTransaction } from '../../../../shared/draft/draft-transactions';
+import { addLocalEdgeControl, deformAutomaticDetail, deformEdgeDetail, deformLocalEdge, smoothLocalEdge } from '../lib/local-edge-edit';
+import { moveRawEdgeVertices } from '../lib/raw-edge-edit';
+import { redrawEdgeSection, type EdgeTrace } from '../lib/edge-redraw';
+import { edgePath } from '../lib/local-edge-edit';
+import { localFrame, nearestSegment } from '../../../shared/lib/geo-math';
+import { culDeSacEdit, culDeSacOwners, fitCulDeSac, type CulOptions } from '../lib/cul-de-sac';
 import type { FeatureCollection } from 'geojson';
 import type { LngLat } from '../../../shared/types/geo';
 import { intersectionCopies, replicateLine, type ReplicaMode } from '../lib/replicate-line';
 import { fitCorner, type CornerPick } from '../lib/corner-fit';
+import { prepareRoadShift, shiftRoadSection } from '../lib/road-section-shift';
 import { sketchPath, smoothCurve, type RadiusCurve } from '../lib/curves';
 import {
   addLine, cutBetweenPoints, type CutPoint, deleteVertices, emptyDocument, emptySelection, insertVertex, mergeVertices, pruneSelection,
@@ -10,23 +23,42 @@ import {
 import type { StoredDraft } from '../lib/draft-storage';
 import { linesFromCollection } from '../lib/features';
 import {
-  EDITABLE_LAYERS, MANUAL_LAYER, type DrawMode, type EditableLayerId, type EditorDocument, type EditorTool,
+  MANUAL_LAYER, type DrawMode, type EditableLayerId, type EditorDocument, type EditorTool,
   type Selection, type VertexSelection,
 } from '../lib/types';
-
-const HISTORY_LIMIT = 100;
+import { commit, rebaseOnto, redo, undo } from './history';
 
 export interface EditorState {
   /** The run the document belongs to. */
   runId: string | null;
   doc: EditorDocument;
-  past: EditorDocument[];
-  future: EditorDocument[];
+  /** Names this editing session, so that no two edits share an operation id. */
+  session: string;
+  /** Confirmed edits that undo can take back, oldest first. */
+  past: DraftTransaction[];
+  /** Undone edits that redo can bring back, next first. */
+  future: DraftTransaction[];
+  /** Confirmed edits, undo and redo included, that the server has not acknowledged yet. Oldest first. */
+  pending: DraftTransaction[];
   selection: Selection;
   tool: EditorTool;
   drawMode: DrawMode;
   radiusCurve: RadiusCurve;
   replica: { id: string; mode: ReplicaMode; anchor?: LngLat; axes: LngLat[]; skipped: number[] } | null;
+  rowOffset: RowOffsetOptions | null;
+  roadShift: { id: string; point: LngLat } | null;
+  culEditingId: string | null;
+  culRepairing: boolean;
+  culEditApproaches: boolean;
+  edgeTrace: EdgeTrace | null;
+  localControlCount: number;
+  showVertexPoints: boolean;
+  mapZoom: number | null;
+  mapViewRequest: {serial:number;kind:'in'|'out'|'focus'} | null;
+  showLocalDetail: boolean;
+  culPicks: CornerPick[];
+  culPoints: LngLat[];
+  culOptions: CulOptions;
   cornerPicks: CornerPick[];
   cornerRadiusFt: string;
   cutStart: { lineId: string; position: CutPoint; point: LngLat } | null;
@@ -34,14 +66,27 @@ export interface EditorState {
   draft: LngLat[];
   /** Edits not yet exported. */
   dirty: boolean;
-  /** When the edits restored from this browser were saved, or null for a fresh start. */
+  /** When the edits this session started from were saved, or null for a fresh start. */
   restoredFrom: string | null;
 }
 
 export type EditorAction =
-  | { type: 'begin'; runId: string | null; draft: StoredDraft | null }
+  | { type: 'set-row-field-reference'; sourceId: string; reference: RowFieldReference }
+  | { type: 'begin-row-offset'; id: string }
+  | { type: 'set-row-offset'; options: RowOffsetOptions }
+  | { type: 'toggle-row-offset-target'; id: string }
+  | { type: 'apply-row-offset' }
+  | { type: 'edit-saved-curve'; id: string; slot: number; change: CurveChange }
+  | { type: 'begin'; runId: string | null; draft: StoredDraft | null; session?: string; pending?: DraftTransaction[] }
+  /** The server has saved these edits. */
+  | { type: 'acknowledge'; runId: string; operationIds: string[] }
+  /** Save this window's drawing over a draft that changed elsewhere, or that does not have it yet. */
+  | { type: 'save-over'; saved: EditorDocument; doc?: EditorDocument }
+  /** An edit another tool worked out as a whole document. */
+  | { type: 'commit-document'; doc: EditorDocument; selection?: Selection; tag?: string }
   | { type: 'load-layer'; layer: EditableLayerId; data: FeatureCollection }
-  | { type: 'revert'; sources: Partial<Record<EditableLayerId, FeatureCollection>> }
+  /** Back to the lines the engine extracted. */
+  | { type: 'revert'; extracted: EditorDocument }
   | { type: 'set-tool'; tool: EditorTool }
   | { type: 'set-draw-mode'; mode: DrawMode }
   | { type: 'set-radius-curve'; options: RadiusCurve }
@@ -58,6 +103,34 @@ export type EditorAction =
   | { type: 'toggle-intersection-copy'; index: number }
   | { type: 'undo-intersection-pick' }
   | { type: 'apply-intersection-copies' }
+  | { type: 'pick-road-shift'; id: string; point: LngLat }
+  | { type: 'apply-road-shift'; target: LngLat }
+  | { type: 'begin-edge-trace'; id: string }
+  | { type: 'trace-edge-point'; point: LngLat }
+  | { type: 'trace-whole-edge' }
+  | { type: 'trace-edge-undo' }
+  | { type: 'trace-edge-smooth'; smooth: boolean }
+  | { type: 'finish-edge-trace' }
+  | { type: 'set-cul-approach-edit'; enabled: boolean }
+  | { type: 'smooth-local-edges'; ids: string[] }
+  | { type: 'auto-edge-detail-drag'; id: string; from: LngLat; point: LngLat }
+  | { type: 'set-vertex-points'; visible: boolean }
+  | { type: 'editor-map-view'; kind: 'in'|'out'|'focus' }
+  | { type: 'editor-map-zoom'; zoom: number }
+  | { type: 'set-local-detail'; visible: boolean }
+  | { type: 'local-edge-detail-drag'; id: string; from: LngLat; point: LngLat; radius: number }
+  | { type: 'set-local-control-count'; count: number }
+  | { type: 'local-edge-drag'; id: string; distance: number; point: LngLat }
+  | { type: 'add-local-control'; id: string; point: LngLat }
+  | { type: 'begin-cul-repair'; id: string }
+  | { type: 'begin-cul-edit'; id: string }
+  | { type: 'cul-move-point'; index: number; point: LngLat }
+  | { type: 'cul-move-center'; point: LngLat }
+  | { type: 'cul-pick'; pick: CornerPick }
+  | { type: 'cul-point'; point: LngLat }
+  | { type: 'cul-options'; options: CulOptions }
+  | { type: 'cul-back' }
+  | { type: 'apply-cul' }
   | { type: 'corner-pick'; pick: CornerPick }
   | { type: 'corner-radius'; radius: string }
   | { type: 'apply-corner' }
@@ -71,17 +144,34 @@ export type EditorAction =
   | { type: 'smooth-selection' }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'mark-exported' };
+  /** `revision` is the drawing that was exported, which may not be the newest one any more. */
+  | { type: 'mark-exported'; revision: number };
 
 export const initialEditorState: EditorState = {
   runId: null,
   doc: emptyDocument(),
+  session: '',
   past: [],
   future: [],
+  pending: [],
   selection: emptySelection(),
   tool: 'select',
   drawMode: 'radius',
   replica: null,
+  rowOffset: null,
+  roadShift: null,
+  culEditingId: null,
+  culRepairing: false,
+  culEditApproaches: false,
+  edgeTrace: null,
+  localControlCount: 8,
+  showVertexPoints: false,
+  mapZoom: null,
+  mapViewRequest: null,
+  showLocalDetail: false,
+  culPicks: [],
+  culPoints: [],
+  culOptions: { bulbFt: '', entryFt: '', exitFt: '' },
   cornerPicks: [],
   cornerRadiusFt: '',
   radiusCurve: { radius: '', side: 1 },
@@ -91,33 +181,35 @@ export const initialEditorState: EditorState = {
   restoredFrom: null,
 };
 
-/** Make `doc` the current document and keep the previous one for undo. */
-function commit(state: EditorState, doc: EditorDocument, selection = state.selection): EditorState {
-  if (doc === state.doc) return state;
-  return {
-    ...state,
-    doc,
-    past: [...state.past, state.doc].slice(-HISTORY_LIMIT),
-    future: [],
-    selection: pruneSelection(doc, selection),
-    dirty: true,
-    cutStart: null,
-  };
-}
-
 /** Delete points and keep the lines they belonged to selected, so editing can carry on without re-selecting. */
-function deletePoints(state: EditorState, vertices: VertexSelection): EditorState {
-  const doc = deleteVertices(state.doc, vertices);
-  return commit(state, doc, { lineIds: Object.keys(vertices).filter(id => doc.lines[id]), vertices: {} });
+function rawVertices(doc: EditorDocument, vertices: VertexSelection): VertexSelection {
+  const managed=culDeSacOwners(doc);
+  return Object.fromEntries(Object.entries(vertices).filter(([id])=>!managed.has(id)));
 }
 
-function fromSources(sources: Partial<Record<EditableLayerId, FeatureCollection>>) {
-  let doc = emptyDocument();
-  for (const layer of EDITABLE_LAYERS) {
-    const data = sources[layer];
-    if (data) doc = setLayerLines(doc, layer, linesFromCollection(layer, data));
-  }
-  return doc;
+function deletePoints(state: EditorState, operation: string, vertices: VertexSelection): EditorState {
+  if(!state.showVertexPoints) vertices=rawVertices(state.doc,vertices);
+  if(!Object.keys(vertices).length) return state;
+  const doc = deleteVertices(state.doc, vertices);
+  return commit(state, operation, doc, { lineIds: Object.keys(vertices).filter(id => doc.lines[id]), vertices: {} });
+}
+
+/** Load the engine's lines of a layer. Lines already drawn in it stay. */
+function loadLayer(doc: EditorDocument, layer: EditableLayerId, data: FeatureCollection) {
+  const drawn = doc.order.map(id => doc.lines[id]).filter(line => line.layer === layer);
+  return setLayerLines(doc, layer, [...linesFromCollection(layer, data), ...drawn]);
+}
+
+function refreshPickedEdges(doc:EditorDocument,picks:CornerPick[]) {
+  return picks.map(p=>{
+    const line=doc.lines[p.lineId];
+    return line?{...p,segment:nearestSegment(line.points,p.point)?.index??0}:p;
+  });
+}
+
+/** The picked approaches of an unfinished cul-de-sac, found again on lines that undo or redo changed. */
+function withPickedEdges(state: EditorState): EditorState {
+  return state.tool === 'cul-de-sac' && !state.culEditingId ? { ...state, culPicks: refreshPickedEdges(state.doc, state.culPicks) } : state;
 }
 
 function selectedVertexCount(selection: Selection) {
@@ -130,28 +222,178 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       // Kept edits come back whole. Layers they do not cover load from the engine afterwards.
       return {
         ...initialEditorState,
+        showVertexPoints:state.showVertexPoints,
         runId: action.runId,
+        session: action.session ?? '',
         doc: action.draft?.doc ?? emptyDocument(),
-        dirty: !!action.draft,
+        pending: action.pending ?? [],
+        dirty: !!action.draft?.savedAt,
         restoredFrom: action.draft?.savedAt ?? null,
       };
 
     case 'load-layer':
       return state.runId
-        ? { ...state, doc: setLayerLines(state.doc, action.layer, linesFromCollection(action.layer, action.data)) }
+        ? { ...state, doc: loadLayer(state.doc, action.layer, action.data) }
         : state;
 
-    case 'revert':
+    case 'acknowledge': {
+      if (state.runId !== action.runId) return state;
+      const saved = new Set(action.operationIds);
+      return { ...state, pending: state.pending.filter(edit => !saved.has(edit.operationId)) };
+    }
+
+    case 'save-over':
+      return rebaseOnto(state, action.type, action.saved, action.doc ?? state.doc);
+
+    case 'commit-document':
+      return commit(state, action.type, action.doc, action.selection ?? emptySelection(), action.tag);
+
+    case 'revert': {
+      const whole = withLayersFrom(state.doc, action.extracted);
+      const { doc, pending } = commit({ ...state, doc: whole }, action.type, action.extracted);
       return {
         ...initialEditorState,
         runId: state.runId,
+        session: state.session,
         tool: state.tool,
         drawMode: state.drawMode,
-        doc: fromSources(action.sources),
+        doc,
+        pending,
       };
+    }
+
+
+
+
+    case 'begin-edge-trace': {
+      if(!state.doc.lines[action.id]) return state;
+      return {...state,tool:'trace-edge',edgeTrace:{id:action.id,start:null,end:null,points:[],smooth:false},
+        draft:[],replica:null,cutStart:null,culEditingId:null,culRepairing:false,culEditApproaches:false,
+        selection:{lineIds:[action.id],vertices:{}}};
+    }
+    case 'trace-whole-edge': {
+      const trace=state.edgeTrace,line=trace&&state.doc.lines[trace.id];
+      if(state.tool!=='trace-edge'||!trace||!line) return state;
+      return {...state,edgeTrace:{...trace,start:0,end:edgePath(line).total,points:[line.points[0]]}};
+    }
+    case 'trace-edge-point': {
+      const trace=state.edgeTrace,line=trace&&state.doc.lines[trace.id];
+      if(state.tool!=='trace-edge'||!trace||!line||!action.point.every(Number.isFinite)) return state;
+      const path=edgePath(line),at=path.nearest(action.point).distance;
+      if(trace.start===null) return {...state,edgeTrace:{...trace,start:at}};
+      if(trace.end===null){
+        if(Math.abs(at-trace.start)<0.1) return state;
+        return {...state,edgeTrace:{...trace,end:at,points:[path.at(trace.start)]}};
+      }
+      if(trace.points.length>=200) return state;
+      const previous=trace.points.at(-1)!;
+      if(Math.hypot(...localFrame(previous).toLocal(action.point))<0.05) return state;
+      return {...state,edgeTrace:{...trace,points:[...trace.points,action.point]}};
+    }
+    case 'trace-edge-undo': {
+      const trace=state.edgeTrace;
+      if(!trace) return state;
+      const edgeTrace=trace.points.length>1?{...trace,points:trace.points.slice(0,-1)}
+        :trace.end!==null?{...trace,end:null,points:[]}: {...trace,start:null};
+      return {...state,edgeTrace};
+    }
+    case 'trace-edge-smooth':
+      return state.edgeTrace?{...state,edgeTrace:{...state.edgeTrace,smooth:action.smooth}}:state;
+    case 'finish-edge-trace': {
+      if(state.tool!=='trace-edge'||!state.edgeTrace||state.edgeTrace.points.length<2) return state;
+      const trace=state.edgeTrace,doc=redrawEdgeSection(state.doc,trace,state.localControlCount);
+      if(doc===state.doc) return state;
+      return {...commit(state, action.type, doc,{lineIds:[trace.id],vertices:{}}),tool:'select',edgeTrace:null};
+    }
+    case 'set-cul-approach-edit':
+      return !action.enabled||(state.tool==='cul-de-sac'&&!state.culEditingId&&state.culPicks.length>0)
+        ? {...state,culEditApproaches:action.enabled} : state;
+    case 'smooth-local-edges': {
+      let doc=state.doc;
+      for(const id of action.ids) doc=smoothLocalEdge(doc,id,state.localControlCount);
+      return commit(state, action.type, doc);
+    }
+
+
+
+    case 'auto-edge-detail-drag': {
+      const early=state.tool==='cul-de-sac'&&state.culEditApproaches&&!state.culEditingId&&state.culPicks.some(p=>p.lineId===action.id);
+      const doc=deformAutomaticDetail(state.doc,action.id,action.from,action.point,state.localControlCount,early);
+      const next=commit(state, action.type, doc);
+      return early?{...next,culPicks:refreshPickedEdges(doc,state.culPicks)}:next;
+    }
+    case 'set-vertex-points':
+      return {...state,tool:'select',showVertexPoints:action.visible,
+        culEditingId:null,culRepairing:false,culEditApproaches:false,edgeTrace:null,draft:[],replica:null,cutStart:null,
+        selection:{...state.selection,vertices:{}}};
+
+    case 'editor-map-view':
+      return {...state,mapViewRequest:{serial:(state.mapViewRequest?.serial??0)+1,kind:action.kind}};
+    case 'editor-map-zoom':
+      return state.mapZoom===action.zoom?state:{...state,mapZoom:action.zoom};
+    case 'set-local-detail':
+      return {...state,showLocalDetail:action.visible};
+    case 'local-edge-detail-drag':
+      return commit(state, action.type, deformEdgeDetail(state.doc,action.id,action.from,action.point,action.radius,state.localControlCount));
+    case 'set-local-control-count':
+      return Number.isInteger(action.count)&&action.count>=4&&action.count<=24
+        ? {...state,localControlCount:action.count} : state;
+
+    case 'local-edge-drag': {
+      const early=state.tool==='cul-de-sac'&&state.culEditApproaches&&!state.culEditingId
+        &&state.culPicks.some(p=>p.lineId===action.id);
+      const doc=deformLocalEdge(state.doc,action.id,action.distance,action.point,state.localControlCount,early);
+      const next=commit(state, action.type, doc);
+      if(!early||doc===state.doc) return next;
+      const culPicks=refreshPickedEdges(doc,state.culPicks);
+      return {...next,culPicks};
+    }
+    case 'add-local-control':
+      return commit(state, action.type, addLocalEdgeControl(state.doc,action.id,action.point,state.localControlCount));
 
     case 'set-tool':
-      return { ...state, tool: action.tool, draft: [], replica: null, cutStart: null, cornerPicks: [], cornerRadiusFt: '' };
+      return { ...state, tool: action.tool, rowOffset:null, edgeTrace:null, culEditingId: null, culRepairing: false, culEditApproaches: false, culPicks: [], culPoints: [], draft: [], replica: null, roadShift: null, cutStart: null, cornerPicks: [], cornerRadiusFt: '' };
+
+    case 'begin-row-offset': {
+      const source = bocOffsetSource(state.doc, action.id);
+      if (!source) return state;
+      const detected = detectRowGap(state.doc, source.points);
+      return { ...state, tool: 'row-offset', draft: [], rowOffset: { sourceId: source.id,
+        gapFt: detected?String(detected.gapFt):'', measurementBasis:detected?'existing-row':undefined, side: detected?.side ?? 1,
+        replaceIds: detected?.ids??[] } };
+    }
+    case 'set-row-field-reference': {
+      const gap=referenceGap(action.reference);
+      if(state.tool!=='row-offset'||!state.rowOffset||state.rowOffset.measurementBasis==='existing-row'||state.rowOffset.sourceId!==action.sourceId
+        ||action.reference.sourceId!==action.sourceId||!gap)return state;
+      return {...state,rowOffset:{...state.rowOffset,gapFt:String(gap.feet),reference:action.reference}};
+    }
+    case 'set-row-offset':
+      return state.tool === 'row-offset' && state.rowOffset && action.options.sourceId === state.rowOffset.sourceId
+        ? { ...state, rowOffset: action.options } : state;
+    case 'toggle-row-offset-target': {
+      if (state.tool !== 'row-offset' || !state.rowOffset || state.doc.lines[action.id]?.layer !== 'plat_row_edges') return state;
+      const ids=state.rowOffset.replaceIds;
+      return {...state,rowOffset:{...state.rowOffset,replaceIds:ids.includes(action.id)?ids.filter(id=>id!==action.id):[...ids,action.id]}};
+    }
+    case 'apply-row-offset': {
+      const result = state.tool === 'row-offset' && state.rowOffset ? applyRowOffset(state.doc, state.rowOffset) : null;
+      if (!result) return state;
+      return { ...commit(state, action.type, result.doc, {lineIds:[result.id],vertices:{}}),tool:'select',rowOffset:null };
+    }
+
+    case 'pick-road-shift':
+      return state.tool === 'road-shift' ? { ...state, roadShift: { id: action.id, point: action.point } } : state;
+
+    case 'apply-road-shift': {
+      if (state.tool !== 'road-shift' || !state.roadShift) return state;
+      const { id, point } = state.roadShift;
+      const section = prepareRoadShift(state.doc, id, point);
+      const shifted = section && shiftRoadSection(state.doc, section, action.target);
+      if (!shifted) return state;
+      const next = commit(state, action.type, shifted.doc, { lineIds: shifted.selected, vertices: {} });
+      return { ...next, tool: 'select', roadShift: null };
+    }
 
     case 'set-draw-mode':
       return { ...state, drawMode: action.mode, draft: [] };
@@ -168,6 +410,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     }
 
     case 'select-vertex': {
+      const groups=culDeSacOwners(state.doc).get(action.lineId);
+      if(groups?.length===1&&!state.showVertexPoints){
+        const id=groups[0];
+        return culDeSacEdit(state.doc,id)
+          ? editorReducer(state,{type:'begin-cul-edit',id})
+          : {...state,selection:{lineIds:[id],vertices:{}}};
+      }
       const base = action.additive ? state.selection : emptySelection();
       return {
         ...state,
@@ -180,37 +429,53 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       };
     }
 
-    case 'select-vertices':
+
+    case 'select-vertices': {
+      if(state.showVertexPoints) return {...state,selection:action.additive
+        ? {lineIds:state.selection.lineIds,vertices:mergeVertices(state.selection.vertices,action.vertices)}
+        : {lineIds:[],vertices:action.vertices}};
+      const managed=culDeSacOwners(state.doc);
+      const groupLines=[...new Set(Object.keys(action.vertices).flatMap(id=>managed.get(id)??[]))];
+      const vertices=rawVertices(state.doc,action.vertices);
       return {
         ...state,
         selection: action.additive
-          ? { lineIds: state.selection.lineIds, vertices: mergeVertices(state.selection.vertices, action.vertices) }
-          : { lineIds: [], vertices: action.vertices },
+          ? {lineIds:[...new Set([...state.selection.lineIds,...groupLines])],
+            vertices:mergeVertices(state.selection.vertices,vertices)}
+          : {lineIds:groupLines,vertices},
       };
+    }
 
     case 'clear-selection':
       return state.selection.lineIds.length || selectedVertexCount(state.selection)
         ? { ...state, selection: emptySelection() }
         : state;
 
+    case 'edit-saved-curve':
+      return commit(state, action.type, changeSavedCurve(state.doc, action.id, action.slot, action.change), { lineIds: [action.id], vertices: {} });
+
     case 'translate':
-      return commit(state, translateVertices(state.doc, action.vertices, action.dLng, action.dLat, action.anchor));
+      // Centerline displacement must go through the linked road-section operation.
+      if (Object.entries(action.vertices).some(([id, indexes]) => indexes.length && state.doc.lines[id] && isRoadCenter(state.doc.lines[id]))) return state;
+      if(state.showVertexPoints) return commit(state, action.type, moveRawEdgeVertices(state.doc,action.vertices,action.dLng,action.dLat,action.anchor));
+      return commit(state, action.type, translateVertices(state.doc, rawVertices(state.doc,action.vertices), action.dLng, action.dLat, action.anchor));
 
     case 'insert-vertex': {
+      if(!state.showVertexPoints&&culDeSacOwners(state.doc).has(action.lineId)) return state;
       const doc = insertVertex(state.doc, action.lineId, action.after, action.point);
-      return commit(state, doc, { lineIds: state.selection.lineIds, vertices: { [action.lineId]: [action.after + 1] } });
+      return commit(state, action.type, doc, { lineIds: state.selection.lineIds, vertices: { [action.lineId]: [action.after + 1] } });
     }
 
     case 'delete-selection': {
       const { lineIds, vertices } = state.selection;
-      if (selectedVertexCount(state.selection)) return deletePoints(state, vertices);
-      return commit(state, removeLines(state.doc, lineIds), emptySelection());
+      if (selectedVertexCount(state.selection)) return deletePoints(state, action.type, vertices);
+      return commit(state, action.type, removeLines(state.doc, lineIds), emptySelection());
     }
 
     case 'delete-vertex': {
       // Deleting a vertex that is part of the selection deletes the whole selected set.
       const selected = state.selection.vertices[action.lineId]?.includes(action.index);
-      return deletePoints(state, selected ? state.selection.vertices : { [action.lineId]: [action.index] });
+      return deletePoints(state, action.type, selected ? state.selection.vertices : { [action.lineId]: [action.index] });
     }
 
     case 'begin-replica':
@@ -231,7 +496,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const copy = replicateLine(line, replica.mode, replica.anchor ?? action.point, action.point);
       if (!copy) return state;
       const { doc, id } = addLine(state.doc, copy);
-      return { ...commit(state, doc, { lineIds: [id], vertices: {} }), tool: 'select', replica: null };
+      return { ...commit(state, action.type, doc, { lineIds: [id], vertices: {} }), tool: 'select', replica: null };
     }
 
     case 'toggle-intersection-copy': {
@@ -261,9 +526,54 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         lineIds.push(added.id);
       });
       if (!lineIds.length) return state;
-      return { ...commit(state, doc, { lineIds, vertices: {} }), tool: 'select', replica: null };
+      return { ...commit(state, action.type, doc, { lineIds, vertices: {} }), tool: 'select', replica: null };
     }
 
+
+
+    case 'begin-cul-repair':
+    case 'begin-cul-edit': {
+      const recover=action.type==='begin-cul-repair';
+      const saved=culDeSacEdit(state.doc,action.id,recover);
+      if(!saved) return state;
+      return {...state,tool:'cul-de-sac',culEditApproaches:false,culRepairing:recover,culEditingId:action.id,culPicks:saved.picks,
+        culPoints:saved.clicks,culOptions:saved.options,cutStart:null,cornerPicks:[],replica:null,draft:[]};
+    }
+    case 'cul-move-point': {
+      if(state.tool!=='cul-de-sac' || state.culPoints.length!==3 || action.index<0 || action.index>=3) return state;
+      const fit=fitCulDeSac(state.doc,state.culPicks,state.culPoints,state.culOptions,state.culEditingId,state.culRepairing);
+      const controls=fit.bulbPoints.length===3?fit.bulbPoints:state.culPoints;
+      return {...state,culPoints:controls.map((p,i)=>i===action.index?action.point:p),
+        culOptions:{...state.culOptions,bulbFt:''}};
+    }
+    case 'cul-move-center': {
+      if(state.tool!=='cul-de-sac') return state;
+      const fit=fitCulDeSac(state.doc,state.culPicks,state.culPoints,state.culOptions,state.culEditingId,state.culRepairing);
+      if(!fit.center) return state;
+      const frame=localFrame(fit.center);
+      const delta=frame.toLocal(action.point);
+      const culPoints=state.culPoints.map(p=>{
+        const xy=frame.toLocal(p);
+        return frame.toLngLat(xy[0]+delta[0],xy[1]+delta[1]);
+      });
+      return {...state,culPoints};
+    }
+    case 'cul-pick':
+      if (state.culEditApproaches || state.tool !== 'cul-de-sac' || state.culPicks.length >= 2 || state.culPicks.some(p=>p.lineId===action.pick.lineId)) return state;
+      return { ...state, culPicks: [...state.culPicks,action.pick] };
+    case 'cul-point':
+      return !state.culEditApproaches && state.tool==='cul-de-sac' && state.culPicks.length===2 && state.culPoints.length<3
+        ? { ...state, culPoints:[...state.culPoints,action.point] } : state;
+    case 'cul-options':
+      return { ...state, culOptions:action.options };
+    case 'cul-back':
+      return state.culPoints.length ? { ...state,culPoints:state.culPoints.slice(0,-1) }
+        : state.culEditingId ? state : { ...state,culEditApproaches:false,culPicks:state.culPicks.slice(0,-1) };
+    case 'apply-cul': {
+      const result = !state.culEditApproaches && state.tool==='cul-de-sac' && fitCulDeSac(state.doc,state.culPicks,state.culPoints,state.culOptions,state.culEditingId,state.culRepairing).apply?.();
+      if (!result) return state;
+      return { ...commit(state, action.type, result.doc,{lineIds:result.selected,vertices:{}}),tool:'select',culEditingId:null,culRepairing:false,culEditApproaches:false,culPicks:[],culPoints:[] };
+    }
     case 'corner-pick': {
       if (state.tool !== 'corner') return state;
       const picks = state.cornerPicks.length === 2 ? [] : state.cornerPicks;
@@ -277,7 +587,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case 'apply-corner': {
       const result = state.tool === 'corner' && fitCorner(state.doc, state.cornerPicks, state.cornerRadiusFt)?.apply?.();
       if (!result) return state;
-      const next = commit(state, result.doc, { lineIds: result.selected, vertices: {} });
+      const next = commit(state, action.type, result.doc, { lineIds: result.selected, vertices: {} });
       return { ...next, tool: 'select', cornerPicks: [], cornerRadiusFt: '' };
     }
 
@@ -289,11 +599,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const doc = cutBetweenPoints(state.doc, action.lineId, cutStart.position, action.position);
       if (doc === state.doc) return state;
       const lineIds = doc.order.filter(id => id === action.lineId || !state.doc.lines[id]);
-      return { ...commit(state, doc, { lineIds, vertices: {} }), tool: 'select' };
+      return { ...commit(state, action.type, doc, { lineIds, vertices: {} }), tool: 'select' };
     }
 
     case 'split-line':
-      return commit(state, splitAtSegment(state.doc, action.lineId, action.segment), emptySelection());
+      return commit(state, action.type, splitAtSegment(state.doc, action.lineId, action.segment), emptySelection());
 
     case 'add-draft-point': {
       if (state.drawMode === 'radius' && state.draft.length >= 2) return state;
@@ -322,43 +632,23 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case 'smooth-selection': {
       const ids = state.selection.lineIds.length ? state.selection.lineIds : Object.keys(state.selection.vertices);
       let doc = state.doc;
+      const managed=culDeSacOwners(doc);
       for (const id of ids) {
         const line = doc.lines[id];
-        if (line) doc = setLinePoints(doc, id, smoothCurve(line.points));
+        if (line && (!managed.has(id)||state.showVertexPoints)) doc = setLinePoints(doc, id, smoothCurve(line.points));
       }
-      return commit(state, doc, { lineIds: state.selection.lineIds, vertices: {} });
+      return commit(state, action.type, doc, { lineIds: state.selection.lineIds, vertices: {} });
     }
 
-    case 'undo': {
-      const previous = state.past.at(-1);
-      if (!previous) return state;
-      return {
-        ...state,
-        doc: previous,
-        past: state.past.slice(0, -1),
-        future: [state.doc, ...state.future],
-        selection: pruneSelection(previous, state.selection),
-        dirty: true,
-        cutStart: null,
-      };
-    }
+    case 'undo':
+      return withPickedEdges(undo(state));
 
-    case 'redo': {
-      const [next, ...rest] = state.future;
-      if (!next) return state;
-      return {
-        ...state,
-        doc: next,
-        past: [...state.past, state.doc],
-        future: rest,
-        selection: pruneSelection(next, state.selection),
-        dirty: true,
-        cutStart: null,
-      };
-    }
+    case 'redo':
+      return withPickedEdges(redo(state));
 
     case 'mark-exported':
-      return { ...state, dirty: false };
+      // Edits made while the export ran are not in the file.
+      return revisionOf(state.doc) === action.revision ? { ...state, dirty: false } : state;
   }
 }
 
@@ -367,6 +657,6 @@ function finishDraft(state: EditorState): EditorState {
   const points = sketchPath(state.draft, state.drawMode, state.radiusCurve);
   if (state.drawMode === 'radius' && points.length < 2) return state;
   if (points.length < 2) return { ...state, draft: [] };
-  const { doc, id } = addLine(state.doc, { layer: MANUAL_LAYER, points, properties: {}, manual: true });
-  return { ...commit(state, doc, { lineIds: [id], vertices: {} }), tool: 'select', draft: [] };
+  const { doc, id } = addLine(state.doc, { layer: MANUAL_LAYER, points, properties: (state.drawMode === 'arc' || state.drawMode === 'radius') ? { corner_fit_arcs: [points] } : {}, manual: true });
+  return { ...commit(state, 'finish-draft', doc, { lineIds: [id], vertices: {} }), tool: 'select', draft: [] };
 }

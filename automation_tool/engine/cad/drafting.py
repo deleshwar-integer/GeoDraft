@@ -1,7 +1,7 @@
 """Generate map drafting vertices and a projected, layered CAD drawing."""
 from decimal import Decimal
 from hashlib import file_digest
-from math import atan2, degrees, pi, tan
+from math import atan2, degrees, hypot, pi, tan
 from pathlib import Path
 from xml.etree.ElementTree import Element, SubElement, fromstring, indent, tostring
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -46,6 +46,11 @@ PLAT_CAD_LAYERS = {
     "plat_arc_endpoints": ("PLAT_BOC_ARC_ENDPOINTS", 6, (160, 62, 139)),
     "plat_width_dimensions": ("PLAT_WIDTH_DIMENSIONS", 7, (250, 250, 250)),
 }
+
+
+# Text height of a parcel's house number. It is readable with a few streets in view, and smaller where the parcel is.
+PARCEL_NUMBER_M = 5
+PARCEL_NUMBER_MIN_M = 0.8
 
 
 MAPGUIDE_NAMESPACE = "http://www.osgeo.org/mapguide/coordinatesystem"
@@ -152,6 +157,10 @@ def corner_fit_vertices(geometry, points, arcs):
     if geometry.geom_type != "LineString" or not isinstance(arcs, list):
         return None
     source = [(x, y) for x, y, *_ in geometry.coords]
+    closed = geometry.is_closed and len(source) == len(points) + 1
+    if closed:
+        # A closed path leaves out the repeated last point. An arc may end there, so it is put back for now.
+        points = [*points, points[0]]
     if len(source) != len(points):
         return None
     spans = {}
@@ -179,7 +188,7 @@ def corner_fit_vertices(geometry, points, arcs):
         next_index, bulge = spans.get(index, (index + 1, 0.0))
         vertices.append((*points[index], bulge))
         index = next_index
-    return vertices
+    return vertices[:-1] if closed else vertices
 
 
 def traces(geometry):
@@ -198,6 +207,12 @@ def traces(geometry):
     elif hasattr(geometry, "geoms"):
         for part in geometry.geoms:
             yield from traces(part)
+
+
+def parcel_number_height(number, clearance, units_per_metre):
+    """Text height in drawing units for a number with ``clearance`` to the nearest line. A digit is as wide as it is high."""
+    fitting = 2 * 0.8 * clearance / hypot(len(number), 1)
+    return max(PARCEL_NUMBER_MIN_M * units_per_metre, min(PARCEL_NUMBER_M * units_per_metre, fitting))
 
 
 def drafting_points(layers, crs):
@@ -352,6 +367,9 @@ def save_dxf(path, layers, projection):
     controls = add_controls(drawing, layers["boundary"], projection)
 
     layer_config = dict(CAD_LAYERS)
+    if "parcels" in layers and not layers["parcels"].empty:
+        layer_config["parcels"] = (("REGRID_PARCELS" if set(layers["parcels"].get("source", [])) == {"Regrid"}
+                                    else "PARCEL_BOUNDARIES"), 30)
     if "plat_boc_centerlines" in layers:
         del layer_config["road_centerlines"]
     layer_config.update({name: entry[:2] for name, entry in PLAT_CAD_LAYERS.items()
@@ -363,6 +381,8 @@ def save_dxf(path, layers, projection):
     if "review_curves" in layers and not layers["review_curves"].empty:
         layer_config["review_curves"] = ("REVIEW_CURVES", 6)
         drawing.layers.new("CURVE_DIMENSIONS", dxfattribs={"color": 6})
+    if "drafted_dimensions" in layers and not layers["drafted_dimensions"].empty:
+        layer_config["drafted_dimensions"] = ("DRAFT_DIMENSIONS", 7)
     if "reference_circle" in layers:
         layer_config["reference_circle"] = ("GEO_MEASUREMENTS", 3)
         metadata["reference_circle_radius_m"] = REFERENCE_RADIUS_M
@@ -417,6 +437,15 @@ def save_dxf(path, layers, projection):
                         dxfattribs={**attributes, "color": plat_dimension_color[edge]},
                     )
                     dimension.render()
+                elif name == "drafted_dimensions":
+                    # Stored as measured point, dimension line, measured point. Two points mean no offset.
+                    first, last = Vec2(points[0]), Vec2(points[-1])
+                    offset = (last - first).orthogonal().normalize().dot(Vec2(points[1]) - first) if len(points) == 4 else 0
+                    model.add_aligned_dim(
+                        first, last, distance=offset, dimstyle="EZDXF",
+                        override={"dimtxt": 0.65 * units_per_metre, "dimasz": 0.35 * units_per_metre, "dimlfac": 1, "dimdec": 2},
+                        dxfattribs=attributes,
+                    ).render()
                 elif len(points) == 1:
                     model.add_point(points[0], dxfattribs=attributes)
                 else:
@@ -427,6 +456,28 @@ def save_dxf(path, layers, projection):
                         entity = model.add_lwpolyline(vertices, format="xyb", close=closed, dxfattribs=attributes)
                         points = [vertex[:2] for vertex in vertices]
                     paths.append((entity.dxf.handle, cad_name, points, closed))
+
+    if "parcels" in layers and not layers["parcels"].empty:
+        from math import isfinite
+        da_outline = projection.geometry(layers["boundary"].to_crs(4326).union_all()).boundary
+        for _, row in layers["parcels"].iterrows():
+            number = row.get("house_number")
+            if not isinstance(number, str) or not number.strip():
+                continue
+            try:
+                lon, lat = float(row.get("label_lon")), float(row.get("label_lat"))
+                if not isfinite(lon) or not isfinite(lat):
+                    continue
+            except (ValueError, TypeError):
+                continue
+            label_point = projection.geometry(Point(lon, lat))
+            if "PARCEL_ADDRESS_LABELS" not in drawing.layers:
+                drawing.layers.new("PARCEL_ADDRESS_LABELS", dxfattribs={"color": 30})
+            number = number.strip()
+            clearance = min(line.distance(label_point) for line in (projection.geometry(row.geometry), da_outline))
+            model.add_text(number, height=parcel_number_height(number, clearance, units_per_metre),
+                dxfattribs={"layer": "PARCEL_ADDRESS_LABELS"}).set_placement(
+                    (label_point.x, label_point.y), align=TextEntityAlignment.MIDDLE_CENTER)
 
     drawing.layers.new("DRAFT_NOTES")
     view_layers = ["boundary", "reference_circle"] if "reference_circle" in layers else ["boundary"]

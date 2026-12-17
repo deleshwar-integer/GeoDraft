@@ -10,7 +10,9 @@ export function ClippedRoadsOverlay() {
   const map = useMap();
   const bounds = useMapBounds();
   const { layers } = useLayers();
-  const { enabled, result, setResult } = useViewportClip();
+  const { enabled, result, setResult, fail } = useViewportClip();
+  const onFailure = useRef(fail);
+  useEffect(() => { onFailure.current = fail; });
   const clipper = useRef<RoadClipper | null>(null);
 
   const roads = layers.find(layer => layerKey(layer.entry.name) === ROAD_LAYER);
@@ -18,7 +20,7 @@ export function ClippedRoadsOverlay() {
   const active = enabled && !!roads?.enabled && !!data;
 
   useEffect(() => {
-    const worker = new RoadClipper(setResult);
+    const worker = new RoadClipper(setResult, reason => onFailure.current(reason));
     clipper.current = worker;
     return () => {
       worker.dispose();

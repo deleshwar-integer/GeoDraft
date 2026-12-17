@@ -55,7 +55,7 @@ ft (international foot) or us-ft (US survey foot).
 
 ## Claude PDF reader
 
-Install `requirements.txt` and set `ANTHROPIC_API_KEY` in the project's ignored
+Run `uv sync` and set `ANTHROPIC_API_KEY` in the project's ignored
 `.env` file or process environment. `ANTHROPIC_MODEL` optionally overrides
 `claude-sonnet-4-6`. Add `--reader claude` to the scan command, or send
 `reader=claude` with the PDFs to the upload API. Claude receives only rendered

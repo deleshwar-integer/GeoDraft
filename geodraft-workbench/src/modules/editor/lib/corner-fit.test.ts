@@ -35,7 +35,9 @@ describe('Corner Fit', () => {
     ], '')!;
     const result = fit.apply!();
     const curve = result.doc.lines[result.selected[0]];
+    expect((curve.properties as Record<string, unknown>).corner_source_line_ids).toEqual([a.id, b.id]);
     expect(curve.points[0]).toEqual(result.doc.lines[a.id].points.at(-1));
     expect(curve.points.at(-1)).toEqual(result.doc.lines[b.id].points[0]);
   });
 });
+

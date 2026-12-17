@@ -1,0 +1,11 @@
+/* While drafting, the crosshair is drawn on the map and the system pointer would only cover it. */
+.leaflet-container.drafting-active,
+.leaflet-container.drafting-active .leaflet-interactive,
+.leaflet-container.drafting-active .leaflet-grab {
+  cursor: none;
+}
+
+.leaflet-container.drafting-active .leaflet-control,
+.leaflet-container.drafting-active .leaflet-control * {
+  cursor: pointer;
+}

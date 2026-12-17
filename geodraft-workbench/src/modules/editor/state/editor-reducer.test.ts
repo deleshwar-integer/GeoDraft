@@ -1,6 +1,7 @@
 import type { FeatureCollection } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import type { StoredDraft } from '../lib/draft-storage';
+import { drawing } from '../lib/test-drawing';
 import { editorReducer, initialEditorState, type EditorAction, type EditorState } from './editor-reducer';
 
 const lines = (...paths: number[][][]): FeatureCollection => ({
@@ -37,7 +38,7 @@ describe('editor reducer', () => {
     expect(applied.doc.order).toHaveLength(original.doc.order.length + 3);
     expect(applied.selection.lineIds).toHaveLength(3);
     expect(applied.doc.lines[id]).toBe(original.doc.lines[id]);
-    expect(run([{ type: 'undo' }], applied).doc).toBe(original.doc);
+    expect(drawing(run([{ type: 'undo' }], applied).doc)).toEqual(drawing(original.doc));
 
     const partial = run([
       { type: 'toggle-intersection-copy', index: 1 },
@@ -240,9 +241,9 @@ describe('editor reducer', () => {
     expect(state.selection.lineIds).toEqual([a]);
   });
 
-  describe('browser draft', () => {
+  describe('saved draft', () => {
     const saved = run([
-      { type: 'translate', vertices: { l1: [0] }, dLng: 5, dLat: 0 },
+      { type: 'translate', vertices: { 'road_left_edges:1': [0] }, dLng: 5, dLat: 0 },
     ], loaded());
     const draft: StoredDraft = {
       savedAt: '2026-12-08T10:00:00.000Z',
@@ -254,7 +255,7 @@ describe('editor reducer', () => {
         { type: 'begin', runId: 'r1', draft },
         { type: 'load-layer', layer: 'road_right_edges', data: lines([[7, 7], [7, 6]]) },
       ]);
-      expect(state.doc.lines.l1.points[0]).toEqual([5, 0]);
+      expect(state.doc.lines['road_left_edges:1'].points[0]).toEqual([5, 0]);
       expect(state.doc.order).toHaveLength(3);
       expect(new Set(state.doc.order).size).toBe(3);
       expect(state.restoredFrom).toBe(draft.savedAt);
@@ -262,8 +263,8 @@ describe('editor reducer', () => {
     });
 
     it('reverts to the engine lines and forgets the history', () => {
-      const state = editorReducer(saved, { type: 'revert', sources: { road_left_edges: lines([[0, 0], [1, 0]]) } });
-      expect(state.doc.order).toHaveLength(1);
+      const state = editorReducer(saved, { type: 'revert', extracted: loaded().doc });
+      expect(drawing(state.doc)).toEqual(drawing(loaded().doc));
       expect(state.past).toEqual([]);
       expect(state.dirty).toBe(false);
       expect(state.restoredFrom).toBeNull();
@@ -273,7 +274,10 @@ describe('editor reducer', () => {
 
   it('marks the draft as exported', () => {
     const id = firstId(loaded());
-    const state = run([{ type: 'translate', vertices: { [id]: [0] }, dLng: 1, dLat: 0 }, { type: 'mark-exported' }], loaded());
-    expect(state.dirty).toBe(false);
+    const edited = run([{ type: 'translate', vertices: { [id]: [0] }, dLng: 1, dLat: 0 }], loaded());
+    expect(editorReducer(edited, { type: 'mark-exported', revision: 1 }).dirty).toBe(false);
+    // An edit made while the export ran is not in the file.
+    const later = run([{ type: 'translate', vertices: { [id]: [0] }, dLng: 1, dLat: 0 }, { type: 'mark-exported', revision: 1 }], edited);
+    expect(later.dirty).toBe(true);
   });
 });

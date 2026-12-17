@@ -7,14 +7,28 @@ interface ViewportClipValue {
   /** The latest clip for the visible area, or undefined while clipping is off. */
   result: ClipResult | undefined;
   setResult(result: ClipResult | undefined): void;
+  /** Why clipping turned itself off, until it is turned on again. The whole roads layer is shown then. */
+  failure: string | null;
+  fail(reason: string): void;
 }
 
 const ViewportClipContext = createContext<ViewportClipValue | null>(null);
 
 export function ViewportClipProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const [result, setResult] = useState<ClipResult>();
-  const value = useMemo(() => ({ enabled, setEnabled, result, setResult }), [enabled, result]);
+  const value = useMemo(() => ({
+    enabled, result, setResult, failure,
+    setEnabled(next: boolean) {
+      setFailure(null);
+      setEnabled(next);
+    },
+    fail(reason: string) {
+      setFailure(reason);
+      setEnabled(false);
+    },
+  }), [enabled, result, failure]);
   return <ViewportClipContext.Provider value={value}>{children}</ViewportClipContext.Provider>;
 }
 

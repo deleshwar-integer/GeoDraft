@@ -2,18 +2,20 @@
 
 A drafting workspace for engineers, built on the sibling `automation_tool` Python engine. The NBC project supplied the workflow, the layer palette and the polyline editing controls. The look is the production HR portal's (`../web`): its design tokens with light and dark themes, collapsible sidebar, page header and form components.
 
-The workflow has three steps and a report page, one tab each:
+The workflow has four steps and a report page, one tab each:
 
 1. **Extract.** Two tabs split the step. **Extraction** holds everything one extraction needs, top to bottom: optionally scan a field GeoPackage first (see [Field measurements](#field-measurements)), give the DA (design area) boundary as corners, a drawing or a GeoJSON file, set the CAD base point and the AutoCAD coordinate system and drawing unit, then run Stage 1 to pull the roads inside it. **Runs** opens a finished run by its ID. See [The Extract tabs](#the-extract-tabs).
-2. **Edit.** Reshape the extracted road lines by hand: select, drag points, add bends, cut, delete, and draw new straight, smooth or arc lines. Undo and redo cover every change. Edits autosave in the browser until they are exported.
-3. **Export.** Send the edited lines to the engine, which writes the final DXF or CAD package in the run's coordinate system and units.
-4. **Report.** Read what the engine measured, flagged and validated for the open run: headline counts, source coverage, CAD validation checks, review flags and a filterable road table. The map stays mounted behind it, so the view and your edits are still there when you return.
+2. **Edit.** Reshape the extracted road lines by hand: select, drag points, add bends, cut, delete, and draw new straight, smooth or arc lines. Undo and redo cover every change. Each confirmed edit is saved on the server, and the run opens with it next time. See [Saved drafts](#saved-drafts).
+3. **Drafting.** AutoCAD-style commands, snapping and measuring on the same lines, and checks that suggest corrections for an engineer to accept or reject. See [Smart Drafting](docs/smart-drafting/README.md).
+4. **Export.** Send the edited lines to the engine, which writes the final DXF or CAD package in the run's coordinate system and units.
+5. **Report.** Read what the engine measured, flagged and validated for the open run: headline counts, source coverage, CAD validation checks, review flags and a filterable road table. The map stays mounted behind it, so the view and your edits are still there when you return.
 
 ## Code layout
 
 The React app is organised by feature, not by MVC layer. Each feature module owns its components, state, hooks and library code, and exposes a small public API through its `index.ts`. Each component lives in its own folder (`Name/Name.tsx` plus `index.ts`).
 
 ```text
+shared/draft/     What the browser and the server both use for drafts: the document, the edit records and how to apply them
 src/
   app/            App shell: providers, theme, sidebar navigation, page header, tool panel, map workbench, footer, workflow-step hook
   shared/         Code with no feature knowledge: ui/ primitives (portal components), lib/ (geo math, http, cn), types/
@@ -27,11 +29,14 @@ src/
     report/       Run report page: view model over the engine's report.json and road_measurements.json
     layers/       Layer catalogue, visibility state, layer panel, overlays
     viewport-clip/  Worker that clips mapped roads to the visible area (Rust/WASM or TypeScript)
-    editor/       Editable road lines: pure document model, reducer with undo/redo, map tools, handles, autosave
+    editor/       Editable road lines: pure document model, reducer, undo/redo, snapping index, map tools, handles, draft saving
+    smart-drafting/  Drafting step: typed commands, snaps, geometry checks and suggested corrections (docs/smart-drafting)
     export/       Manual-draft export to the engine
 ```
 
-Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `export` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`. Only the hooks, components, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
+Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `smart-drafting` ← `export` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
+
+Inside the editor, `map/` holds what every drag shares: `trackDrag` (one preview per frame, then a drop or a cancel), `DragPreview` (the canvas the moving lines are drawn on) and the stacking order of the editor's map layers. `lib/line-index.ts` finds the lines near a point and `lib/editing-scope.ts` picks the lines one drag can change. Use these for a new tool instead of searching or redrawing the whole drawing.
 
 Styling uses Tailwind CSS v4 and the HR portal's design system, so the two products read as one.
 
@@ -43,7 +48,7 @@ Styling uses Tailwind CSS v4 and the HR portal's design system, so the two produ
 - Tooltips use `Tooltip`, never the `title` attribute. For a button that can be disabled use `Hint`, because a disabled button reports no hover and the tooltip has to hang on a wrapper. Destructive steps use `ConfirmDialog` instead of `window.confirm`.
 - The theme (light, dark or follow the OS) is chosen in the sidebar footer and saved in the browser under `geodraft-theme`. `Ctrl+B` folds the sidebar.
 
-The Fastify server groups files by feature. The runs module owns its controller, response view, and contracts. Its HTTP engine client and local artifact store implement separate interfaces, so either can be replaced without editing the controller. The plats module (field GeoPackage scans) follows the same shape: controller, response view, contracts and an engine client. So do the crs module (catalogue search, suggestions for a boundary, projection preview) and the boundary module (checking a boundary the way an extraction would read it). The workbench module serves static files. Code every feature shares lives outside the feature modules, in `server/http/`: the request guard, `EngineClient` (the one HTTP client for the Python engine, with its timeouts) and the reply helpers. `server/app.ts` composes the modules and `server.ts` starts the listener.
+The Fastify server groups files by feature. The runs module owns its controller, response view, and contracts. Its HTTP engine client and local artifact store implement separate interfaces, so either can be replaced without editing the controller. The plats module (field GeoPackage scans) follows the same shape: controller, response view, contracts and an engine client. So do the crs module (catalogue search, suggestions for a boundary, projection preview) and the boundary module (checking a boundary the way an extraction would read it). The drafts module checks and stores the edits of each run (see [Saved drafts](#saved-drafts)). The workbench module serves static files. Code every feature shares lives outside the feature modules, in `server/http/`: the request guard, `EngineClient` (the one HTTP client for the Python engine, with its timeouts) and the reply helpers. `server/app.ts` composes the modules and `server.ts` starts the listener.
 
 ### The Extract tabs
 
@@ -94,24 +99,44 @@ Manual lines go on the `observed_road_edges` layer (CAD layer `OBSERVED_ROAD_EDG
 
 `GET /api/runs/:id/report` returns `{ report, measurements }`, the engine's `report.json` and `road_measurements.json` for a saved run (404 until the run has written a report). The Fastify server reads them from the run folder; they are not in the file allowlist and are not offered as downloads. The report page builds its view from them in `modules/report/lib/report-model.ts`, which tolerates missing fields.
 
-`POST /api/runs/:id/manual-draft` takes `{ "layers": { <layer>: <GeoJSON FeatureCollection of LineStrings in WGS84> }, "format": "zip" | "dxf" }` and returns the file. The engine rebuilds the drawing from the saved run with the edited layers swapped in and does not change the saved run. Road surfaces, junctions, dimensions, drafting points and review flags are calculated from the original edges, so a manual draft leaves them out. The package's `manual_draft.json` lists what was left out.
+`POST /api/runs/:id/manual-draft` takes `{ "layers": { <layer>: <GeoJSON FeatureCollection of LineStrings in WGS84> }, "format": "zip" | "dxf", "all_layers": false }` and returns the file. The engine rebuilds the drawing from the saved run with the edited layers swapped in and does not change the saved run.
 
-Unexported edits are kept in the browser's local storage under `geodraft:draft:<run id>` and offered back when the run is reopened. They are not stored on the server.
+The drawing holds parcels with their house numbers (`PARCEL_ADDRESS_LABELS`), the DA boundary, the ROW, BOC and EOP (edge of pavement, `plat_eoc_edges`) lines with their width measurements, and hand-drawn lines and dimensions. A layer the run does not have is simply absent. The engine's generated BOC curves, modeled edges, centerlines, buildings, points, markers and notes are left out. The list is `DEFAULT_LAYERS` in `automation_tool/engine/cad/layer_export.py`. `"all_layers": true`, the **Include all other layers** box on the Export panel, adds them back, except road surfaces, junctions, road dimensions, drafting points and review flags, which are calculated from the original edges. The package's `manual_draft.json` lists what was left out.
+
+### Saved drafts
+
+A run has one draft, shared by everyone who opens the run on that server. Nothing is sent while you drag. Half a second after a drop, the browser sends what changed, for example one vertex with its position before and after:
+
+```json
+{ "operationId": "1x9f2kq8ab:6", "operation": "translate", "baseRevision": 5, "changes": [
+  { "type": "MOVE_VERTICES", "featureId": "plat_boc_edges:122", "vertices": [{ "id": "v3", "before": [-80.84012, 35.22959], "after": [-80.84010, 35.22960] }] } ] }
+```
+
+- `POST /api/runs/:id/draft` takes `{ "transactions": [...] }`. The server applies them to the saved drawing and answers with the new `revision` and the `acknowledged` operation IDs. It saves nothing and answers 409 when `baseRevision` or any previous value does not match the saved drawing. An operation sent twice is saved once.
+- `GET /api/runs/:id/draft` returns `{ revision, savedAt, reverted, document }`. `document` is null until the first edit. `?revision=N` returns the drawing as it was then; revision 0 is what the engine extracted.
+- Undo, redo and **Discard all edits** are edits too. The revision only goes up, so a result worked out on an older drawing can always be recognised (`lib/result-basis.ts`).
+- Edits the server has not acknowledged stay in the browser's local storage under `geodraft:unsent:<run id>:<session>` and are sent again, also after the page was closed.
+- When the draft was changed in another window, the Edit tab keeps your drawing on screen, stops saving, and asks whether to save your drawing over the other one or to drop your latest edits. It never merges the two by itself.
+- Whole drawings that older versions kept in the browser (`geodraft:draft:<run id>`) become the first saved edit when the run is opened.
+
+Each draft is one file, `<run id>.jsonl`, in `automation_tool/output/geodraft_drafts` (change it with `GEODRAFT_DRAFTS`). Its first line is the drawing the edits started from and every other line is one edit with its time. Only one API process may write to the folder.
+
+Why editing and saving work this way, with measurements and known limits: [docs/stage-1-report.md](docs/stage-1-report.md).
 
 ## Develop together
 
 From this folder, run:
 
 ```powershell
-npm ci
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 Open http://127.0.0.1:5173. This command starts Vite with browser hot reload, Fastify with server watch mode on port 4173, and the existing Python engine on port 8000. Vite forwards `/api/*` requests to Fastify. Ctrl+C stops the development processes.
 
-The Python engine uses the existing `automation_tool/.venv`. Set `GEODRAFT_PYTHON` to an absolute interpreter path if yours lives elsewhere. To work component by component, use `npm run dev:web`, `npm run dev:api`, or `npm run dev:engine` in separate terminals.
+The Python engine uses `automation_tool/.venv`, created by `uv sync` in that folder. Set `GEODRAFT_PYTHON` to an absolute interpreter path if yours lives elsewhere. To work component by component, use `pnpm dev:web`, `pnpm dev:api`, or `pnpm dev:engine` in separate terminals.
 
-Run `npm run build:wasm` once to enable the Rust worker, or rerun it after changing Rust code. The build needs Rust with the `wasm32-unknown-unknown` target. The TypeScript worker runs when the WASM asset is unavailable.
+Run `pnpm build:wasm` once to enable the Rust worker, or rerun it after changing Rust code. The build needs Rust with the `wasm32-unknown-unknown` target. The TypeScript worker runs when the WASM asset is unavailable.
 
 ## Deploy web and API separately
 
@@ -121,16 +146,16 @@ Browser / WebView → HTTPS ingress
                      └── /api/*                    → Fastify API → Python engine
 ```
 
-1. **Web:** Run `npm ci`, `npm run build:wasm`, and `npm run build:web`. Publish the contents of `dist/` at the root of a static site. Serve `.wasm` as `application/wasm`. The browser uses relative `/api` URLs, so the same build can move between environments.
-2. **API:** Deploy the workbench source with Node 24+, run `npm ci --omit=dev` and `npm run start:api`. API-only mode works without `dist/`. Run `npm run check:api` in CI after a full `npm ci`. The service provides `/health` internally.
+1. **Web:** Run `pnpm install`, `pnpm build:wasm`, and `pnpm build:web`. Publish the contents of `dist/` at the root of a static site. Serve `.wasm` as `application/wasm`. The browser uses relative `/api` URLs, so the same build can move between environments.
+2. **API:** Deploy the workbench source with Node 24+, run `pnpm install --prod` and `pnpm start:api`. API-only mode works without `dist/`. Run `pnpm check:api` in CI after a full `pnpm install`. The service provides `/health` internally.
 3. **Ingress:** Route `/api/*` to Fastify while keeping the path and original `Host` header. Route web files to the static host. Use one public HTTPS origin, such as `https://geodraft.example.com`, and set `GEODRAFT_WEB_ORIGIN` to that value for Fastify.
-4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ.
+4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ. Set `GEODRAFT_DRAFTS` to a folder Fastify can write to and that you back up: it holds the engineers' edits. Run one Fastify process per drafts folder.
 
 Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (default `127.0.0.1:4173`). Set the host to the private service interface if ingress runs on a different machine. Put shared internal deployments behind authenticated ingress. Per-job authorization and durable run orchestration are still pending.
 
 ## Run the bundled build locally
 
-Start the Python engine with `npm run dev:engine` in one terminal. In another, run `npm run build` and `npm start`, then open http://127.0.0.1:4173. Fastify serves both the compiled web files and the API in this mode.
+Start the Python engine with `pnpm dev:engine` in one terminal. In another, run `pnpm build` and `pnpm start`, then open http://127.0.0.1:4173. Fastify serves both the compiled web files and the API in this mode.
 
 Upload a WGS84 GeoJSON boundary or draw one on the map, set the AutoCAD coordinate system and units, then run Stage 1. Or enter a completed run ID.
 
@@ -139,17 +164,17 @@ The Satellite basemap uses Esri World Imagery by default. Check that its terms c
 ## Tests
 
 ```powershell
-npm test
+pnpm test
 ```
 
-This runs the Vitest suite for the geometry helpers, curve smoothing, document operations, feature conversion, the editor reducer, the report view model, the engine-progress parser, the field, base point, DA corner and CAD helpers, and the Fastify controllers (runs excluded) driven with a fake engine. Run it from PowerShell or a regular terminal. In Git Bash on Windows, Vitest's default worker pools can fail to start.
+This runs the Vitest suite for the geometry helpers, curve smoothing, document operations, feature conversion, the editor reducer, the edit records and saved drafts, the snapping index, the clipping worker, the report view model, the engine-progress parser, the field, base point, DA corner and CAD helpers, and the Fastify controllers (runs excluded) driven with a fake engine. Run it from PowerShell or a regular terminal. In Git Bash on Windows, Vitest's default worker pools can fail to start.
 
 The engine's export has its own tests: from `automation_tool`, run `.venv\Scripts\python.exe -m pytest tests/cad`.
 
 ## Rust benchmark
 
-The browser worker clips mapped roads to the viewport for display. Python computes export geometry and resolves projections.
+The browser worker clips mapped roads to the viewport for display. It starts the first time clipping is turned on, gets the roads once, and then only the bounds of each view. With Rust/WASM the roads stay in WASM memory. Python computes export geometry and resolves projections.
 
-Run `npm run bench` to compare Rust/WASM and TypeScript on 100,000 synthetic segments. Pass a saved road layer with `npm run bench -- path/to/roads.geojson` to compare both kernels on an existing engine run. The benchmark checks coordinate parity and includes buffer copies. Browser rendering and worker round-trip are separate measurements.
+Run `pnpm bench` to compare Rust/WASM and TypeScript on 100,000 synthetic segments. Pass a saved road layer with `pnpm bench path/to/roads.geojson` to compare both kernels on an existing engine run. The benchmark checks coordinate parity. It times one view, including copying the result out of WASM memory, and separately loading the roads. Browser rendering and worker round-trip are separate measurements.
 
 GeoPandas/Shapely clipping, pyproj geodesy, and OpenCV/NumPy imagery already call compiled native code. Profile a real workload and check output parity before migrating those operations.

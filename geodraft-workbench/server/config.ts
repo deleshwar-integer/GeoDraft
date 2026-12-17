@@ -6,6 +6,10 @@ export interface ServerConfig {
   listen: { host: string; port: number };
   engineUrl: URL;
   runsDirectory: string;
+  /** Where the workbench keeps the confirmed edits of each run. */
+  draftsDirectory: string;
+  /** Smart Drafting can be switched off with GEODRAFT_SMART_DRAFTING=off. The engine reads the same variable. */
+  smartDrafting: boolean;
   webOrigin?: URL;
   webDirectory?: string;
 }
@@ -22,6 +26,8 @@ export function readServerConfig(env = process.env, args = process.argv.slice(2)
     },
     engineUrl: new URL(env.GEODRAFT_ENGINE || 'http://127.0.0.1:8000'),
     runsDirectory: resolve(env.GEODRAFT_RUNS || resolve(projectRoot, '../automation_tool/output/web_runs')),
+    draftsDirectory: resolve(env.GEODRAFT_DRAFTS || resolve(projectRoot, '../automation_tool/output/geodraft_drafts')),
+    smartDrafting: !['off', '0', 'false', 'no'].includes((env.GEODRAFT_SMART_DRAFTING ?? '').trim().toLowerCase()),
     webOrigin,
     webDirectory: args.includes('--api-only') ? undefined : resolve(projectRoot, 'dist'),
   };

@@ -67,3 +67,16 @@ def test_street_view_falls_back_to_the_tile_key_and_reports_nothing_without_one(
     env.write_text("GOOGLE_MAPS_API_KEY=only-key\n", encoding="utf-8")
     assert get_street_view_key(GoogleSatellite(env)).json() == {"key": "only-key"}
     assert get_street_view_key(GoogleSatellite(tmp_path / "missing.env")).json() == {"key": None}
+
+
+def test_tile_preserves_upstream_cache_headers(tmp_path, monkeypatch):
+    satellite = GoogleSatellite(tmp_path / "missing.env")
+    monkeypatch.setattr(satellite, "_params", lambda: {})
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b"tile"
+    response.headers.update({"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=120", "Age": "10"})
+    monkeypatch.setattr(satellite, "_get", lambda *args, **kwargs: response)
+    assert satellite.tile(5, 1, 2) == (b"tile", "image/jpeg")
+    assert satellite.tile(5, 1, 2, include_headers=True) == (
+        b"tile", "image/jpeg", {"Cache-Control": "private, max-age=120", "Age": "10"})

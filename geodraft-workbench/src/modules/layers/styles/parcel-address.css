@@ -1,0 +1,12 @@
+.parcel-address-icon {
+  background: transparent;
+  border: 0;
+  text-align: center;
+}
+.parcel-house-number {
+  color: #fff5c2;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: -1px -1px 1px #171717, 1px -1px 1px #171717, -1px 1px 1px #171717, 1px 1px 1px #171717;
+}

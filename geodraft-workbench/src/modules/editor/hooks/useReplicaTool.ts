@@ -2,11 +2,12 @@ import { useEffect } from 'react';
 import L from 'leaflet';
 import { useMap } from '../../map';
 import { toLatLngs, toLngLat } from '../lib/leaflet-helpers';
+import type { LineIndex } from '../lib/line-index';
 import { intersectionCopies, replicateLine } from '../lib/replicate-line';
 import { snapVertex } from '../lib/snap-vertex';
 import { useEditor } from '../state/EditorProvider';
 
-export function useReplicaTool(visible: ReadonlySet<string>, active: boolean) {
+export function useReplicaTool(index: LineIndex, visible: ReadonlySet<string>, active: boolean) {
   const map = useMap();
   const { state, dispatch } = useEditor();
   const { doc, replica, tool } = state;
@@ -36,7 +37,7 @@ export function useReplicaTool(visible: ReadonlySet<string>, active: boolean) {
     }
 
     function point(event: L.LeafletMouseEvent) {
-      return snapVertex(map, doc, visible, event.latlng) ?? toLngLat(event.latlng);
+      return snapVertex(map, index, doc, visible, event.latlng) ?? toLngLat(event.latlng);
     }
     function onClick(event: L.LeafletMouseEvent) {
       dispatch({ type: 'replica-point', point: point(event) });
@@ -62,5 +63,5 @@ export function useReplicaTool(visible: ReadonlySet<string>, active: boolean) {
       marker.remove();
       intersection.remove();
     };
-  }, [map, active, tool, replica, doc, visible, dispatch]);
+  }, [map, active, tool, replica, index, doc, visible, dispatch]);
 }

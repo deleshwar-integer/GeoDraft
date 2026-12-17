@@ -111,15 +111,10 @@
         <p id="crs-summary" class="hint" aria-live="polite"></p>
         <button id="cad-regenerate" type="submit" hidden>Regenerate CAD from last run</button>
       </fieldset>
-      <label for="network">Street network</label>
-      <select id="network">
-        <option value="all">All mapped ways</option>
-        <option value="all_public">Public ways</option>
-        <option value="drive">Driving</option>
-        <option value="drive_service">Driving and service roads</option>
-        <option value="walk">Walking</option>
-        <option value="bike">Cycling</option>
-      </select>
+      <label><input id="include-parcels" type="checkbox"> Include parcel boundaries</label>
+      <label for="parcel-source">Parcel source</label>
+      <select id="parcel-source"><option value="auto">Automatic (public GIS first)</option><option value="public">Public GIS only</option><option value="regrid">Regrid API</option></select>
+      <label><input id="parcel-regrid-fallback" type="checkbox"> Allow Regrid fallback (uses account quota)</label>
       <label><input id="planning-widths" type="checkbox" checked> Estimate missing road widths for preliminary edges</label>
       <div class="extraction-actions">
         <button id="run" type="submit">Run Stage 1</button>

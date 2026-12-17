@@ -104,7 +104,7 @@
   function initMap() {
     if (map || !window.L) return;
     map = L.map(get("map"), {maxZoom: 24});
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer("/api/osm-tiles/{z}/{x}/{y}.png", {
       attribution: "© OpenStreetMap contributors", maxNativeZoom: 19, maxZoom: 24,
     }).addTo(map);
     groups = {};

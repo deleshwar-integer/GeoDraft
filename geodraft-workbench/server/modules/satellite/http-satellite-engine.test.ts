@@ -78,3 +78,15 @@ describe('HttpSatelliteEngine', () => {
     }
   });
 });
+
+// Concurrent browser image requests should share discovery and identical in-flight tiles.
+describe('concurrent satellite requests', () => {
+  it('combines duplicate tiles without retaining completed responses', async () => {
+    const { client, paths } = fakeClient('/api/google-satellite/shared');
+    const engine = new HttpSatelliteEngine(client);
+    await Promise.all([engine.tile(5, 1, 2), engine.tile(5, 1, 2), engine.tile(5, 1, 3)]);
+    expect(paths).toEqual(['/api/google-satellite', '/api/google-satellite/shared/5/1/2', '/api/google-satellite/shared/5/1/3']);
+    await engine.tile(5, 1, 2);
+    expect(paths.filter(path => path.endsWith('/5/1/2'))).toHaveLength(2);
+  });
+});

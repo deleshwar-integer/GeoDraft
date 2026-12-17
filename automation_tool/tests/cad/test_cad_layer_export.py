@@ -7,7 +7,7 @@ from zipfile import ZipFile
 import ezdxf
 import pytest
 
-from engine.cad.layer_export import filtered_drawing, filtered_package, layer_catalog
+from engine.cad.layer_export import DEFAULT_LAYERS, filtered_drawing, filtered_package, layer_catalog
 
 
 def test_only_selected_layers_are_written_and_geodata_is_retained(tmp_path):
@@ -41,6 +41,7 @@ def test_only_selected_layers_are_written_and_geodata_is_retained(tmp_path):
         assert json.loads(package.read("cad_georeference.json"))["dxf_sha256"] == sha256(data).hexdigest()
     assert sha256(dxf_path.read_bytes()).hexdigest() == metadata["dxf_sha256"]
     assert next(item for item in layer_catalog(exported) if item["id"] == "road_centerlines")["count"] == 0
+    assert {item["id"] for item in layer_catalog(exported) if item["default"]} == DEFAULT_LAYERS
     with pytest.raises(ValueError):
         filtered_drawing(tmp_path, {"draft_notes"})
 

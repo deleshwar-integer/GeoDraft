@@ -62,7 +62,7 @@ export function ExtractPanel({ tab, onTabChange }: { tab: ExtractTab; onTabChang
       <Section title="AutoCAD coordinate settings" description="Coordinate system and drawing unit of the DXF">
         <CadSettings />
       </Section>
-      <Section title="Run extraction" description="Street network, then the data source">
+      <Section title="Run extraction" description="Extraction options and data source">
         <RunForm />
       </Section>
     </TabPanel>

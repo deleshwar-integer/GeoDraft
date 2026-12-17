@@ -18,7 +18,7 @@ def review_run(source, staging, options, cad, overrides):
     for name in ("boundary.geojson", "roads.geojson", "buildings.geojson", "road_nodes.geojson",
                  "intersections.geojson", "road_edges.geojson", "road_network.graphml",
                  "engineering_road_inputs.geojson", "engineering_building_inputs.geojson",
-                 "engineering_geometry_cache.json"):
+                 "engineering_geometry_cache.json", "parcels.geojson", "parcel_source.geojson"):
         if (source / name).is_file():
             copyfile(source / name, staging / name)
 

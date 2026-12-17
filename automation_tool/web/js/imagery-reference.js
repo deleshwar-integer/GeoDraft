@@ -39,7 +39,7 @@
     if (map) return;
     if (!window.L) throw new Error("The map library is unavailable.");
     map = L.map(get("map"), {maxZoom: 24});
-    const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    const street = L.tileLayer("/api/osm-tiles/{z}/{x}/{y}.png",
       {maxNativeZoom:19, maxZoom:24, attribution:"© OpenStreetMap contributors"}).addTo(map);
     map.createPane("reference-raster").style.zIndex = 240;
     layers = {};

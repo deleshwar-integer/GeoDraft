@@ -1,10 +1,11 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import { ClipboardList, FileDown, PenLine, ScanSearch } from 'lucide-react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ClipboardList, DraftingCompass, FileDown, PenLine, ScanSearch } from 'lucide-react';
 import { cn } from '../shared/lib/cn';
 import { useBoundary } from '../modules/boundary';
 import { useEditor } from '../modules/editor';
 import type { BasemapId } from '../modules/map';
 import { ReportPage } from '../modules/report';
+import { useSmartDrafting } from '../modules/smart-drafting';
 import { TOOL_PANEL_COLUMNS, useToolPanelWidth } from './hooks/useToolPanelWidth';
 import { useWorkflowStep, type WorkflowStep } from './hooks/useWorkflowStep';
 import { AppFooter, FooterActions, FooterRunStatus } from './layout/AppFooter';
@@ -16,6 +17,7 @@ import { Workbench } from './layout/Workbench';
 const NAV: ReadonlyArray<NavItem<WorkflowStep>> = [
   { id: 'extract', label: 'Extract', icon: ScanSearch, tone: 'info' },
   { id: 'edit', label: 'Edit', icon: PenLine, tone: 'brand' },
+  { id: 'draft', label: 'Drafting', icon: DraftingCompass, tone: 'brand' },
   { id: 'export', label: 'Export', icon: FileDown, tone: 'success' },
   { id: 'report', label: 'Report', icon: ClipboardList, tone: 'warning' },
 ];
@@ -23,6 +25,7 @@ const NAV: ReadonlyArray<NavItem<WorkflowStep>> = [
 const HEADINGS: Record<WorkflowStep, { title: string; description: string }> = {
   extract: { title: 'Extract', description: 'Load the DA boundary and pull the roads inside it, or open a finished run' },
   edit: { title: 'Edit', description: 'Reshape the extracted road lines and draw new ones' },
+  draft: { title: 'Drafting', description: 'Draft with typed commands, snap, measure and check suggested corrections before they change the drawing' },
   export: { title: 'Export', description: 'Send the edited lines to the engine as a DXF or CAD package' },
   report: { title: 'Report', description: 'What the engine measured, flagged and validated for the open run' },
 };
@@ -37,6 +40,9 @@ export function App() {
   const { draft, tool, selection } = state;
   // Map clicks edit road lines only on the Edit step, and never while the DA outline is being drawn.
   const editorActive = step === 'edit' && !drawingBoundary;
+  const { enabled: draftingEnabled } = useSmartDrafting();
+  const draftingActive = step === 'draft' && draftingEnabled && !drawingBoundary;
+  const nav = useMemo(() => NAV.filter(item => item.id !== 'draft' || draftingEnabled), [draftingEnabled]);
   const editing = editorActive
     && (draft.length > 0 || tool === 'draw' || selection.lineIds.length > 0 || Object.keys(selection.vertices).length > 0);
 
@@ -53,7 +59,7 @@ export function App() {
 
   return <div className="geodraft-shell flex h-full flex-col overflow-hidden">
     <div className="flex min-h-0 flex-1">
-      <SidebarNav<WorkflowStep> items={NAV} active={step} onSelect={setStep} />
+      <SidebarNav<WorkflowStep> items={nav} active={step} onSelect={setStep} />
       {/* max-sm:pl-12 -- below 640px the sidebar is fixed, so the page reserves the 48px rail itself. */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface-50 max-sm:pl-12">
         <TopHeaderBar {...HEADINGS[step]} />
@@ -69,7 +75,7 @@ export function App() {
           style={toolWidth === null ? undefined : { '--tool-w': `${toolWidth}px` } as CSSProperties}
         >
           {!expanded && <ToolPanel step={step} width={toolWidth} onWidthChange={setToolWidth} />}
-          <Workbench editorActive={editorActive} basemap={basemap} onBasemapChange={setBasemap} expanded={expanded}
+          <Workbench editorActive={editorActive} draftingActive={draftingActive} basemap={basemap} onBasemapChange={setBasemap} expanded={expanded}
             onToggleExpanded={() => setExpanded(value => !value)} />
         </div>
       </main>

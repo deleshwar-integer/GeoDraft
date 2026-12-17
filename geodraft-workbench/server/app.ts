@@ -1,11 +1,15 @@
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import type { ServerConfig } from './config.ts';
+import { installRequestLog, prettyLogStream, prettyLogsEnabled } from './http/dev-logging.ts';
 import { EngineClient } from './http/engine-client.ts';
 import { installRequestGuard } from './http/request-guard.ts';
+import { registerOsmTileController } from './modules/basemap/osm-tile-controller.ts';
 import { registerBoundaryController } from './modules/boundary/boundary-controller.ts';
 import { HttpBoundaryEngine } from './modules/boundary/http-boundary-engine.ts';
 import { registerCrsController } from './modules/crs/crs-controller.ts';
 import { HttpCrsEngine } from './modules/crs/http-crs-engine.ts';
+import { registerDraftController } from './modules/drafts/draft-controller.ts';
+import { FileDraftStore } from './modules/drafts/file-draft-store.ts';
 import { HttpPlatEngine } from './modules/plats/http-plat-engine.ts';
 import { registerPlatController } from './modules/plats/plat-controller.ts';
 import { FileRunArtifacts } from './modules/runs/file-run-artifacts.ts';
@@ -13,23 +17,33 @@ import { HttpRunEngine } from './modules/runs/http-run-engine.ts';
 import { registerRunController } from './modules/runs/run-controller.ts';
 import { HttpSatelliteEngine } from './modules/satellite/http-satellite-engine.ts';
 import { registerSatelliteController } from './modules/satellite/satellite-controller.ts';
+import { HttpSmartDraftingEngine } from './modules/smart-drafting/http-smart-drafting-engine.ts';
+import { registerSmartDraftingController } from './modules/smart-drafting/smart-drafting-controller.ts';
 import { registerWorkbenchView } from './modules/workbench/workbench-view.ts';
 
 export async function createApp(config: ServerConfig) {
-  const app = Fastify({ logger: true, bodyLimit: 8 * 1024 * 1024 });
+  const pretty = prettyLogsEnabled();
+  const app = Fastify({
+    logger: pretty ? { stream: await prettyLogStream() } : true,
+    // Pretty mode logs one line per request itself (installRequestLog).
+    ...(pretty && { logController: new LogController({ disableRequestLogging: true }) }),
+    bodyLimit: 8 * 1024 * 1024,
+  });
+  if (pretty) installRequestLog(app);
 
   installRequestGuard(app, config.webOrigin);
   app.get('/health', async () => ({ status: 'ok' }));
 
   const engine = new EngineClient(config.engineUrl);
-  registerRunController(app, {
-    engine: new HttpRunEngine(engine),
-    artifacts: new FileRunArtifacts(config.runsDirectory),
-  });
+  const artifacts = new FileRunArtifacts(config.runsDirectory);
+  registerRunController(app, { engine: new HttpRunEngine(engine), artifacts });
+  registerDraftController(app, { drafts: new FileDraftStore(config.draftsDirectory, artifacts) });
   registerCrsController(app, { engine: new HttpCrsEngine(engine) });
   registerBoundaryController(app, { engine: new HttpBoundaryEngine(engine) });
   await registerPlatController(app, { engine: new HttpPlatEngine(engine) });
   registerSatelliteController(app, { engine: new HttpSatelliteEngine(engine) });
+  registerOsmTileController(app, { engine });
+  registerSmartDraftingController(app, { engine: new HttpSmartDraftingEngine(engine), enabled: config.smartDrafting });
 
   if (config.webDirectory) await registerWorkbenchView(app, config.webDirectory);
   return app;

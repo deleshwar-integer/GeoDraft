@@ -10,7 +10,7 @@ export type GoogleProblem = 'no-imagery' | 'unavailable';
 
 export const GOOGLE_PROBLEMS: Record<GoogleProblem, string> = {
   'no-imagery': 'Google has no satellite imagery for this area at this zoom. Zoom out, or pick another basemap.',
-  unavailable: 'Google imagery could not load. Check that the Map Tiles API is enabled for the Google key, or pick another basemap.',
+  unavailable: 'Google imagery could not load. Retry imagery, or choose another basemap.',
 };
 
 /**
@@ -22,6 +22,21 @@ export function watchGoogleCredit(map: L.Map, tiles: L.TileLayer, onProblem: (pr
   map.attributionControl.addAttribution(credit);
   let timer: number | undefined;
   let request: AbortController | undefined;
+  let retryTimer: number | undefined;
+  let retries = 0;
+  let stopped = false;
+  const retryTiles = () => {
+    if (stopped || retries >= 2 || retryTimer !== undefined) return;
+    const delay = retries++ === 0 ? 500 : 1500;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      if (!stopped) {
+        for (const tile of failedTiles) {
+          if (tile.isConnected) tile.src = tile.src;
+        }
+      }
+    }, delay);
+  };
 
   const show = (text: string) => {
     map.attributionControl.removeAttribution(credit);
@@ -37,9 +52,13 @@ export function watchGoogleCredit(map: L.Map, tiles: L.TileLayer, onProblem: (pr
       .catch(() => undefined);
   };
   const schedule = () => {
+    retries = 0;
+    window.clearTimeout(retryTimer);
+    retryTimer = undefined;
     window.clearTimeout(timer);
     timer = window.setTimeout(refresh, REFRESH_DELAY_MS);
   };
+  const failedTiles = new Set<HTMLImageElement>();
   let batch = 0;
   let loadedTile = false;
   let failedSource: string | undefined;
@@ -47,18 +66,23 @@ export function watchGoogleCredit(map: L.Map, tiles: L.TileLayer, onProblem: (pr
 
   const loading = () => {
     batch++;
+    failedTiles.clear();
     tileProbe?.abort();
     loadedTile = false;
     failedSource = undefined;
     onProblem(null);
   };
-  const loaded = () => {
+  const loaded = (event: L.TileEvent) => {
+    failedTiles.delete(event?.tile as HTMLImageElement);
     loadedTile = true;
+    window.clearTimeout(retryTimer);
+    retryTimer = undefined;
     tileProbe?.abort();
     onProblem(null);
   };
   const failed = (event: L.TileErrorEvent) => {
     failedSource ??= event.tile.src;
+    failedTiles.add(event.tile);
   };
   // Only diagnose a batch that finished without loading any imagery.
   const finished = () => {
@@ -69,8 +93,18 @@ export function watchGoogleCredit(map: L.Map, tiles: L.TileLayer, onProblem: (pr
       if (!probe.signal.aborted && currentBatch === batch && !loadedTile) onProblem(problem);
     };
     fetch(failedSource, { signal: probe.signal })
-      .then(response => report(response.ok ? null : response.status === 404 ? 'no-imagery' : 'unavailable'))
-      .catch(() => report('unavailable'));
+      .then(response => {
+        if (probe.signal.aborted || currentBatch !== batch || loadedTile) return;
+        // A successful diagnostic fetch does not replace Leaflet's failed image.
+        // Redraw the actual tile layer, and keep recovery attempts bounded per view.
+        report(response.status === 404 ? 'no-imagery' : 'unavailable');
+        if (response.ok || response.status >= 500 || response.status === 429) retryTiles();
+      })
+      .catch(() => {
+        if (probe.signal.aborted || currentBatch !== batch || loadedTile) return;
+        report('unavailable');
+        retryTiles();
+      });
   };
 
   map.on('moveend', schedule);
@@ -81,6 +115,8 @@ export function watchGoogleCredit(map: L.Map, tiles: L.TileLayer, onProblem: (pr
   schedule();
 
   return () => {
+    stopped = true;
+    window.clearTimeout(retryTimer);
     window.clearTimeout(timer);
     request?.abort();
     map.off('moveend', schedule);

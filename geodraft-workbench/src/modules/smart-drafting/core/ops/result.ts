@@ -1,0 +1,4 @@
+/** An operation either gives a result or says in plain words why it cannot. Nothing is changed when it fails. */
+export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
+export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+export const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });

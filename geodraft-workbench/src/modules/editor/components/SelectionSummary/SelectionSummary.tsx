@@ -1,3 +1,4 @@
+import { selectedCulDeSac } from '../../lib/cul-de-sac';
 import { pathLengthMeters } from '../../../../shared/lib/geo-math';
 import { Notice } from '../../../../shared/ui';
 import { countSelectedVertices, touchedLineIds } from '../../lib/document-ops';
@@ -19,6 +20,9 @@ export function SelectionSummary() {
     </p>;
   }
 
+  if(tool==='trace-edge') return <p className="text-sm text-muted">Redrawing an existing edge section. The rest of the outline and both connection points stay fixed until Finish.</p>;
+  const culId=selectedCulDeSac(doc,ids);
+  if(culId) return <p className="text-sm text-muted">Local edge editing: {countHandles(doc,selection,state.localControlCount)} square controls. Drag a square to reshape its nearby section; use more controls for finer adjustment.</p>;
   const tooMany = countHandles(doc, selection) > MAX_VERTEX_HANDLES;
   const line = ids.length === 1 ? doc.lines[ids[0]] : null;
   const metres = line ? pathLengthMeters(line.points) : 0;

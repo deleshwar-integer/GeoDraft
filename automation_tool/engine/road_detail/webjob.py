@@ -69,7 +69,7 @@ class StageTwoJob:
                         if line.startswith("[Stage 2] ")]
             if code is None:
                 return {"status": "running", "progress": progress[-1] if progress else "Starting Stage 2."}
-            error = ("Install requirements-vision.txt for Stage 2." if "No module named 'rasterio'" in log
+            error = ("Run `uv sync` in automation_tool for Stage 2." if "No module named 'rasterio'" in log
                      else "Stage 2 failed. See its local progress.log.")
             return {"status": "failure", "error": error}
         return {

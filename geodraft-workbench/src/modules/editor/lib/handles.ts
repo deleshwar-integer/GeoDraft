@@ -1,3 +1,5 @@
+import { localEdgeControls } from './local-edge-edit';
+import { culDeSacOwners } from './cul-de-sac';
 import { touchedLineIds } from './document-ops';
 import type { EditorDocument, EditorLine, Selection } from './types';
 
@@ -21,9 +23,19 @@ export function fittedArcInterior(line: EditorLine) {
   return interior;
 }
 
-export function countHandles(doc: EditorDocument, selection: Selection) {
-  return touchedLineIds(selection).reduce((total, id) => {
-    const line = doc.lines[id];
-    return line ? total + line.points.length - fittedArcInterior(line).size : total;
-  }, 0);
+
+export function countHandles(doc: EditorDocument, selection: Selection, detail=8) {
+  const owners=culDeSacOwners(doc),seen=new Set<string>();
+  let count=0;
+  for(const id of touchedLineIds(selection)){
+    const line=doc.lines[id];
+    if(!line) continue;
+    if(owners.has(id)){
+      for(const control of localEdgeControls(line,detail)){
+        const key=control.point.map(n=>n.toFixed(9)).join(',');
+        if(!seen.has(key)){seen.add(key);count++;}
+      }
+    } else count+=line.points.length-fittedArcInterior(line).size;
+  }
+  return count;
 }

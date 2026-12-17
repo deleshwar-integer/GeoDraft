@@ -7,6 +7,7 @@ export interface EngineFile {
   status: number;
   contentType: string;
   disposition?: string;
+  cacheHeaders?: Record<string, string>;
   body: Buffer;
 }
 
@@ -34,6 +35,8 @@ export class EngineClient {
       status: response.status,
       contentType: response.headers.get('content-type') ?? 'application/octet-stream',
       disposition: response.headers.get('content-disposition') ?? undefined,
+      cacheHeaders: Object.fromEntries(['cache-control', 'age', 'expires', 'etag', 'last-modified']
+        .flatMap(name => { const value = response.headers.get(name); return value === null ? [] : [[name, value]]; })),
       body: Buffer.from(await response.arrayBuffer()),
     };
   }

@@ -29,9 +29,17 @@ class GoogleSatellite:
         # It reaches the page only when the preview is served, and is never written into a saved file.
         self.browser_key = read_setting("GOOGLE_MAPS_BROWSER_API_KEY", env_path) or self.key
         self.endpoint = "/api/google-satellite/" + token_urlsafe(24) if self.key else None
+        # Share only the connection pool; each request owns its Session state.
+        self.http_adapter = requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=16)
         self.lock = Lock()
         self.session = None
         self.expiry = 0
+
+    def _get(self, url, **kwargs):
+        client = requests.Session()
+        client.mount("https://", self.http_adapter)
+        # Do not close the shared adapter when this short-lived Session is released.
+        return client.get(url, **kwargs)
 
     def _params(self):
         with self.lock:
@@ -47,16 +55,20 @@ class GoogleSatellite:
                 self.expiry = int(result["expiry"])
             return {"session": self.session, "key": self.key}
 
-    def tile(self, zoom, x, y):
+    def tile(self, zoom, x, y, *, include_headers=False):
         if not 0 <= zoom <= 20 or not (0 <= x < 2**zoom and 0 <= y < 2**zoom):
             raise ValueError("Invalid satellite tile coordinates.")
-        response = requests.get(
+        response = self._get(
             f"{self.root}/v1/2dtiles/{zoom}/{x}/{y}", params=self._params(), timeout=15,
         )
         response.raise_for_status()
         content_type = response.headers.get("Content-Type", "").split(";")[0]
         if content_type not in {"image/jpeg", "image/png", "image/webp"}:
             raise ValueError("Unexpected satellite image format.")
+        if include_headers:
+            headers = {name: response.headers[name] for name in ("Cache-Control", "Age", "Expires", "ETag", "Last-Modified")
+                       if name in response.headers}
+            return response.content, content_type, headers
         return response.content, content_type
 
     def viewport(self, query):
@@ -67,7 +79,7 @@ class GoogleSatellite:
             not math.isfinite(value) or abs(value) > limits[name] for name, value in bounds.items()
         ) or bounds["north"] <= bounds["south"]:
             raise ValueError("Invalid satellite viewport.")
-        response = requests.get(
+        response = self._get(
             self.root + "/tile/v1/viewport", params={**self._params(), **bounds, "zoom": zoom},
             timeout=15,
         )

@@ -65,6 +65,17 @@ def save_engineering(staging, roads, buildings, boundary, report, options, proje
     if projection.options.get("reference_circle"):
         layers["reference_circle"] = gpd.GeoDataFrame(
             geometry=[reference_circle(base_point)], crs=4326)
+    parcel_path = staging / "parcels.geojson"
+    source_parcels = staging / "parcel_source.geojson"
+    if parcel_path.is_file() or source_parcels.is_file():
+        from engine.sources.parcels.display import parcel_lines
+        if not source_parcels.is_file():
+            source_parcels.write_bytes(parcel_path.read_bytes())
+        features = json.loads(source_parcels.read_text(encoding="utf-8"))["features"]
+        source_frame = (gpd.GeoDataFrame.from_features(features, crs=4326) if features
+                        else gpd.GeoDataFrame(geometry=[], crs=4326))
+        layers["parcels"] = parcel_lines(source_frame, boundary)
+        report.get("parcels", report.get("regrid", {}))["displayed_boundary_count"] = len(layers["parcels"])
     metadata = save_cad_export(staging, {**layers, "boundary": boundary}, projection)
     write_json(staging / "engineering_options.json", options or {})
     report["cad_base_point"] = metadata["base_point"]

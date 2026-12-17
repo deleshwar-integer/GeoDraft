@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import L from 'leaflet';
 import { useMap } from '../../map';
+import type { LineIndex } from '../lib/line-index';
 import type { VertexSelection } from '../lib/types';
 import { useEditor } from '../state/EditorProvider';
 import { useLatest } from './useLatest';
@@ -10,7 +11,7 @@ const MARQUEE_STYLE: L.PathOptions = { color: '#facc15', weight: 1.5, dashArray:
 const MIN_BOX_PIXELS = 4;
 
 /** Map gestures of the select tool: click empty ground to deselect, Shift+drag to box-select points. */
-export function useMapGestures(visible: ReadonlySet<string>, active: boolean) {
+export function useMapGestures(index: LineIndex, visible: ReadonlySet<string>, active: boolean) {
   const map = useMap();
   const { state, dispatch } = useEditor();
   const latest = useLatest(state);
@@ -60,7 +61,8 @@ export function useMapGestures(visible: ReadonlySet<string>, active: boolean) {
 
       const vertices: VertexSelection = {};
       const { doc } = latest.current;
-      for (const id of doc.order) {
+      const near = index.near(doc, { minX: area.getWest(), minY: area.getSouth(), maxX: area.getEast(), maxY: area.getNorth() });
+      for (const id of near.order) {
         const line = doc.lines[id];
         if (!visibleRef.current.has(line.layer)) continue;
         const inside = line.points.flatMap(([lng, lat], index) => area.contains([lat, lng]) ? [index] : []);
@@ -76,5 +78,5 @@ export function useMapGestures(visible: ReadonlySet<string>, active: boolean) {
       box?.remove();
       map.dragging.enable();
     };
-  }, [map, tool, active, dispatch, latest, visibleRef]);
+  }, [map, tool, active, dispatch, index, latest, visibleRef]);
 }

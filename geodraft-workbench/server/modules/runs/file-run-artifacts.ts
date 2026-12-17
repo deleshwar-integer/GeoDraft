@@ -10,6 +10,7 @@ import {
  * run wrote its file, so the plat layers appear only for a run that used a field scan.
  */
 const files: Record<string, Omit<ArtifactMetadata, 'name'>> = {
+  'parcels.geojson': { label: 'Parcel boundaries', type: GEOJSON },
   'boundary.geojson': { label: 'DA boundary', type: GEOJSON },
   'roads.geojson': { label: 'Mapped roads', type: GEOJSON },
   'buildings.geojson': { label: 'Building footprints', type: GEOJSON },

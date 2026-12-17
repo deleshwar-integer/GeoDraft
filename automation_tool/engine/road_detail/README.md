@@ -2,9 +2,7 @@
 
 Phase 2 reads the finished Phase 1 DA boundary and modeled left and right edge layers. It writes a separate review folder with a georeferenced orthophoto, candidate lines, QC hints and a map. Recommendations stay pending for manual review. This pilot never replaces edges or exports a corrected DXF on its own.
 
-Install the optional dependency after the normal requirements.
-
-    python -m pip install -r requirements-vision.txt
+The vision dependency (Rasterio) is installed by the default `uv sync`.
 
 Select **Satellite** from the results map?s **Basemap** control to inspect the exported road and building geometry over the selected DA's native-resolution orthophoto before downloading the CAD package. Imagery review runs without segmentation. The map reports the source pixel size and keeps the street map available. Source candidates are checked for valid natural-color pixels before display. Above the source resolution, zoom displays the existing pixels at a larger scale. Coverage depends on the imagery services available for the DA.
 
@@ -34,17 +32,13 @@ For a correction, verify the line against the visible pavement edge or independe
 
 ## Optional SAM 2 dependencies
 
-Phase 1 only needs the existing requirements.txt. The OpenCV Phase 2 path reuses its OpenCV and NumPy versions and adds Rasterio from requirements-vision.txt. The SAM 2 path additionally requires Git, matching PyTorch and TorchVision wheels, and the pinned Meta SAM 2 package in requirements-sam2.txt.
+Phase 1 needs only the core dependencies. The OpenCV Phase 2 path adds Rasterio from the `vision` group, which `uv sync` installs by default. The SAM 2 path additionally requires Git, CPU PyTorch and TorchVision wheels, and the pinned Meta SAM 2 package, all in the opt-in `sam2` group:
 
-Install the project requirements first, then install a matched PyTorch and TorchVision pair for your system from https://pytorch.org/get-started/locally/. For CPU execution you can use:
+    uv sync --group sam2
 
-    python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+The project pins PyTorch to the CPU wheel index and builds SAM 2 with SAM2_BUILD_CUDA=0, which skips the optional CUDA extension. Run plain `uv sync` later to remove the group again.
 
-Set SAM2_BUILD_CUDA=0 to skip the optional extension (PowerShell: $env:SAM2_BUILD_CUDA="0"; Bash: export SAM2_BUILD_CUDA=0), then install:
-
-    python -m pip install --no-build-isolation -r requirements-sam2.txt
-
-Meta recommends WSL with Ubuntu for Windows installations. For optional GPU acceleration, install the matched CUDA-enabled PyTorch and TorchVision pair before the same SAM 2 install step, then select the cuda device. CPU is the default.
+Meta recommends WSL with Ubuntu for Windows installations. For optional GPU acceleration, point the `pytorch-cpu` index in pyproject.toml at the matching CUDA wheel index, run `uv lock` and `uv sync --group sam2`, then select the cuda device. CPU is the default.
 
 Download the SAM 2.1 Hiera Tiny checkpoint from Meta's https://github.com/facebookresearch/sam2#download-checkpoints section and store it outside the repository. The package and official checkpoints are Apache 2.0 licensed. Use a trusted checkpoint with its matching model config. For Tiny the default is configs/sam2.1/sam2.1_hiera_t.yaml.
 

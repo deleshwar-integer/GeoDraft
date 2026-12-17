@@ -10,7 +10,7 @@ PLAT_RUNS = ROOT / "output" / "plat_web_runs"
 REFERENCE_RUNS = ROOT / "output" / "imagery_reference_runs"
 CURVE_RUNS = ROOT / "output" / "curve_refinement_runs"
 ARTIFACTS = {
-    "cad_autocad.zip", "da_drafting.dxf", "preview.html", "review_points.geojson",
+    "parcels.geojson", "cad_autocad.zip", "da_drafting.dxf", "preview.html", "review_points.geojson",
 }
 MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONVERSIONS = 16

@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { EditorPanel } from '../../../modules/editor';
 import { ExportPanel } from '../../../modules/export';
 import { ExtractPanel, type ExtractTab } from '../../../modules/run';
+import { DraftingPanel } from '../../../modules/smart-drafting';
 import { cn } from '../../../shared/lib/cn';
 import { TOOL_PANEL_MIN, clampToolPanelWidth, toolPanelMax } from '../../hooks/useToolPanelWidth';
 import type { WorkflowStep } from '../../hooks/useWorkflowStep';
@@ -65,6 +66,7 @@ export function ToolPanel({ step, width, onWidthChange }: ToolPanelProps) {
     <aside aria-label="Workflow tools" className="tool-panel-compact flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto border-b border-surface-200 bg-surface-0 p-4 md:border-b-0 md:border-r">
       {step === 'extract' && <ExtractPanel tab={extractTab} onTabChange={setExtractTab} />}
       {step === 'edit' && <EditorPanel />}
+      {step === 'draft' && <DraftingPanel />}
       {step === 'export' && <ExportPanel />}
     </aside>
     {/* Straddles the column's right border: 12px wide hit area, 2px visible line on hover/drag/focus. */}

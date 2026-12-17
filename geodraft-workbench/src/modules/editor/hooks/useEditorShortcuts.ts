@@ -17,6 +17,11 @@ export function useEditorShortcuts(active: boolean) {
       const key = event.key.toLowerCase();
       const hasSelection = selection.lineIds.length > 0 || Object.keys(selection.vertices).length > 0;
 
+      if(tool==='trace-edge'){
+        if(modifier&&key==='y'){event.preventDefault();return;}
+        if(event.key==='Enter'){event.preventDefault();dispatch({type:'finish-edge-trace'});return;}
+        if(event.key==='Backspace'||(modifier&&key==='z')){event.preventDefault();dispatch({type:'trace-edge-undo'});return;}
+      }
       if (modifier && key === 'z') {
         event.preventDefault();
         dispatch({ type: event.shiftKey ? 'redo' : draft.length ? 'undo-draft-point' : 'undo' });

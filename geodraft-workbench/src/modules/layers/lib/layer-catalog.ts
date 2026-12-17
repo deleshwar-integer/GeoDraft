@@ -19,6 +19,7 @@ export interface LayerStyle {
 export const DEFAULT_POINT_RADIUS = 3;
 
 const STYLES: Record<string, LayerStyle> = {
+  parcels: { color: '#f59e0b', weight: 1.5, fillOpacity: 0 },
   boundary: { color: '#ef4444', weight: 1.5, fillOpacity: 0.04 },
   roads: { color: '#d4a24c', weight: 1.5, fillOpacity: 0 },
   buildings: { color: '#a78bfa', weight: 1.5, fillOpacity: 0.14 },
@@ -72,7 +73,7 @@ export function featureStyle(key: string, properties: Properties): LayerStyle {
 }
 
 /** Start with the DA boundary, draft centerline, and ROW and BOC edges. */
-const DEFAULT_ON = new Set(['boundary', 'road_centerlines', 'plat_boc_centerlines', 'plat_row_edges', 'plat_boc_edges']);
+const DEFAULT_ON = new Set(['parcels', 'boundary', 'road_centerlines', 'plat_boc_centerlines', 'plat_row_edges', 'plat_boc_edges']);
 
 export function isDefaultLayer(name: string) {
   return DEFAULT_ON.has(layerKey(name));

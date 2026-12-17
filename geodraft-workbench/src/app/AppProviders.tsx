@@ -5,6 +5,7 @@ import { EditorProvider } from '../modules/editor';
 import { FieldProvider } from '../modules/field';
 import { LayersProvider } from '../modules/layers';
 import { RunProvider } from '../modules/run';
+import { SmartDraftingProvider } from '../modules/smart-drafting';
 import { ViewportClipProvider } from '../modules/viewport-clip';
 import { ThemeProvider } from './theme';
 
@@ -17,7 +18,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <RunProvider>
             <LayersProvider>
               <EditorProvider>
-                <ViewportClipProvider>{children}</ViewportClipProvider>
+                <SmartDraftingProvider>
+                  <ViewportClipProvider>{children}</ViewportClipProvider>
+                </SmartDraftingProvider>
               </EditorProvider>
             </LayersProvider>
           </RunProvider>

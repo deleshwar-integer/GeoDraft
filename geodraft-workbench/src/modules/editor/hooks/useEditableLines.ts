@@ -1,47 +1,28 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { closestCutPoint } from '../lib/closest-line-point';
+import { useEffect, useRef, type RefObject } from 'react';
 import L from 'leaflet';
+import { culDeSacOwners } from '../lib/cul-de-sac';
 import { fitCorner } from '../lib/corner-fit';
 import type { LngLat } from '../../../shared/types/geo';
 import { featureStyle } from '../../layers';
 import { useMap } from '../../map';
 import { toLatLngs } from '../lib/leaflet-helpers';
 import type { EditorLine } from '../lib/types';
+import { DragPreview, type CommittedLine } from '../map/drag-preview';
+import { editorPane } from '../map/panes';
 import { useEditor } from '../state/EditorProvider';
 import { useLatest } from './useLatest';
 
 const SELECTED_COLOR = '#ff00d4';
 
-function closestCutPoint(map: L.Map, points: LngLat[], cursor: L.Point) {
-  const zoom = map.getZoom();
-  const projected = points.map(([lng, lat]) => map.project([lat, lng], zoom));
-  let hit: { position: { segment: number; fraction: number }; point: LngLat } | undefined;
-  let best = Infinity;
-  for (let segment = 0; segment < projected.length - 1; segment++) {
-    const a = projected[segment];
-    const delta = projected[segment + 1].subtract(a);
-    const lengthSquared = delta.x ** 2 + delta.y ** 2;
-    if (!lengthSquared) continue;
-    const offset = cursor.subtract(a);
-    const fraction = Math.max(0, Math.min(1, (offset.x * delta.x + offset.y * delta.y) / lengthSquared));
-    const distance = cursor.distanceTo(a.add(delta.multiplyBy(fraction)));
-    if (distance >= best) continue;
-    best = distance;
-    const [start, end] = [points[segment], points[segment + 1]];
-    hit = { position: { segment, fraction }, point: [
-      start[0] + (end[0] - start[0]) * fraction,
-      start[1] + (end[1] - start[1]) * fraction,
-    ] };
-  }
-  return hit;
-}
 
-export interface LineEntry {
+interface LineEntry extends CommittedLine {
   line: EditorLine;
-  polyline: L.Polyline;
   selected: boolean;
 }
 
-export type LineRegistry = MutableRefObject<Map<string, LineEntry>>;
+/** Where drags draw themselves. Empty until the map is ready. */
+export type DragPreviewRef = RefObject<DragPreview | null>;
 
 function lineStyle(line: EditorLine, selected: boolean): L.PolylineOptions {
   const style = featureStyle(line.layer, line.properties);
@@ -50,8 +31,8 @@ function lineStyle(line: EditorLine, selected: boolean): L.PolylineOptions {
     : { color: style.color, weight: 1.5, opacity: 0.95, dashArray: style.dashArray ?? '' };
 }
 
-/** Draws the editable lines on the map and lets the select tool pick and cut them. Returns the lines drawn. */
-export function useEditableLines(visible: ReadonlySet<string>, active: boolean): LineRegistry {
+/** Draws the editable lines on the map and lets the select tool pick and cut them. Returns the preview drags draw on. */
+export function useEditableLines(visible: ReadonlySet<string>, active: boolean): DragPreviewRef {
   const map = useMap();
   const { state, dispatch } = useEditor();
   const latest = useLatest(state);
@@ -59,13 +40,18 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
   const entries = useRef(new Map<string, LineEntry>());
   const group = useRef<L.LayerGroup | null>(null);
   const renderer = useRef<L.Canvas | null>(null);
+  const preview = useRef<DragPreview | null>(null);
 
   useEffect(() => {
     const lines = entries.current;
     group.current = L.layerGroup().addTo(map);
+    editorPane(map, 'gd-draft-lines');
     // A separate canvas with a wide hit area makes thin lines easy to click.
-    renderer.current = L.canvas({ tolerance: 6 });
+    renderer.current = L.canvas({ pane: 'gd-draft-lines', tolerance: 6 });
+    preview.current = new DragPreview(map, lines);
     return () => {
+      preview.current?.dispose();
+      preview.current = null;
       group.current?.remove();
       group.current = null;
       renderer.current?.remove();
@@ -74,7 +60,7 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
     };
   }, [map]);
 
-  const { doc, selection, cutStart, cornerPicks, cornerRadiusFt } = state;
+  const { doc, selection, cutStart, cornerPicks, cornerRadiusFt, culEditingId, tool, edgeTrace } = state;
   useEffect(() => {
     if (!active || !cornerPicks.length) return;
     const overlay = L.layerGroup().addTo(map);
@@ -102,6 +88,9 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
     for (const id of doc.order) {
       const line = doc.lines[id];
       if (!visible.has(line.layer)) continue;
+      if(tool==='trace-edge'&&edgeTrace?.id===id&&edgeTrace.start!==null&&edgeTrace.end!==null) continue;
+      if(tool==='cul-de-sac' && culEditingId && (id===culEditingId
+        || (doc.lines[culEditingId]?.properties.source_line_ids as string[] | undefined)?.includes(id))) continue;
       shown.add(id);
       const selected = touched.has(id) || cutStart?.lineId === id;
       let entry = entries.current.get(id);
@@ -109,8 +98,30 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
         const polyline = L.polyline(toLatLngs(line.points), { ...lineStyle(line, selected), renderer: renderer.current ?? undefined });
         polyline.on('click', (event: L.LeafletMouseEvent) => {
           const current = latest.current;
-          if (!activeRef.current || (current.tool === 'draw' || current.tool === 'replica')) return;
+          if(activeRef.current&&current.tool==='trace-edge'&&!current.edgeTrace){
+            L.DomEvent.stopPropagation(event);dispatch({type:'begin-edge-trace',id});return;
+          }
+          if (!activeRef.current || (current.tool === 'draw' || current.tool === 'replica' || current.tool==='trace-edge')) return;
           L.DomEvent.stopPropagation(event);
+          if (current.tool === 'row-offset') {
+            if (!current.rowOffset) dispatch({type:'begin-row-offset',id});
+            else if (current.doc.lines[id].layer === 'plat_row_edges') dispatch({type:'toggle-row-offset-target',id});
+            return;
+          }
+          if (current.tool === 'road-shift') {
+            const hit = closestCutPoint(map, current.doc.lines[id].points, map.project(event.latlng));
+            if (hit) dispatch({ type: 'pick-road-shift', id, point: hit.point });
+            return;
+          }
+          if (current.tool === 'cul-de-sac') {
+            if(current.culEditApproaches) return;
+            if (current.culPicks.length === 2) dispatch({ type: 'cul-point', point: [event.latlng.lng,event.latlng.lat] });
+            else {
+              const hit = closestCutPoint(map,current.doc.lines[id].points,map.project(event.latlng));
+              if (hit) dispatch({type:'cul-pick',pick:{lineId:id,segment:hit.position.segment,point:hit.point}});
+            }
+            return;
+          }
           if (current.tool === 'corner') {
             const hit = closestCutPoint(map, current.doc.lines[id].points, map.project(event.latlng));
             if (hit) dispatch({ type: 'corner-pick', pick: { lineId: id, segment: hit.position.segment, point: hit.point } });
@@ -124,6 +135,14 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
             return;
           }
           dispatch({ type: 'select-line', id, additive: event.originalEvent.shiftKey });
+        });
+        polyline.on('dblclick',(event:L.LeafletMouseEvent)=>{
+          const current=latest.current;
+          if(!activeRef.current||current.tool!=='select'||!culDeSacOwners(current.doc).has(id)) return;
+          L.DomEvent.stopPropagation(event);
+          L.DomEvent.preventDefault(event.originalEvent);
+
+          dispatch({type:'add-local-control',id,point:[event.latlng.lng,event.latlng.lat]});
         });
         target.addLayer(polyline);
         entry = { line, polyline, selected };
@@ -146,7 +165,7 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
       target.removeLayer(entry.polyline);
       entries.current.delete(id);
     }
-  }, [map, doc, selection, cutStart, visible, dispatch, latest, activeRef]);
+  }, [map, doc, selection, cutStart, visible, dispatch, latest, activeRef, culEditingId, tool, edgeTrace]);
 
-  return entries;
+  return preview;
 }

@@ -9,6 +9,27 @@ interface RunControllerDependencies {
 }
 
 export function registerRunController(app: FastifyInstance, { engine, artifacts }: RunControllerDependencies) {
+  app.post('/api/parcels/preview/start', (request, reply) => {
+    const body = request.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return problem(reply, 400, 'Send a JSON object.');
+    if (!engine.startParcelPreview) return problem(reply, 503, 'Restart the Automation Tool to enable live parcel progress.');
+    return respondFromEngine(request.log, reply, () => engine.startParcelPreview!(body));
+  });
+
+  app.get<{ Params: { id: string } }>('/api/parcels/previews/:id', (request, reply) => {
+    const { id } = request.params;
+    if (!isRunId(id)) return problem(reply, 400, 'Invalid parcel preview ID.');
+    if (!engine.getParcelPreview) return problem(reply, 503, 'Restart the Automation Tool to enable live parcel progress.');
+    return respondFromEngine(request.log, reply, () => engine.getParcelPreview!(id));
+  });
+
+  app.post('/api/parcels/preview', (request, reply) => {
+    const body = request.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return problem(reply, 400, 'Send a JSON object.');
+    if (!engine.previewParcels) return problem(reply, 503, 'Parcel preview is unavailable.');
+    return respondFromEngine(request.log, reply, () => engine.previewParcels!(body));
+  });
+
   app.post('/api/runs', (request, reply) => {
     const body = request.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -55,6 +76,14 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts 
 
   app.get<{ Params: { id: string; name: string } }>('/api/runs/:id/files/:name', async (request, reply) => {
     const { id, name } = request.params;
+    if (name === 'parcels.geojson' && engine.parcelDisplay) {
+      if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
+      try { return engineFileResponse(reply, await engine.parcelDisplay(id)); }
+      catch (error) {
+        request.log.warn({ err: error }, 'Could not load clipped parcel lines');
+        return problem(reply, 502, 'Parcel display is unavailable. Retry after restarting the Automation Tool.');
+      }
+    }
     const artifact = await artifacts.findArtifact(id, name);
     if (!artifact) return problem(reply, 404, 'File unavailable.');
     return artifactResponse(reply, artifact);
