@@ -2,7 +2,7 @@
 from http.server import BaseHTTPRequestHandler
 import json
 
-from app.routes import exports, features, json_api, plats, runs, satellite, stage_two, static
+from app.routes import exports, features, json_api, osm_tiles, plats, runs, satellite, stage_two, static
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -47,5 +47,5 @@ class Handler(BaseHTTPRequestHandler):
 # Routes are tried in order. Each returns True once it has answered the request.
 POST_ROUTES = (features.handle, plats.handle_post, stage_two.handle_post,
                runs.handle_manual_draft, json_api.handle)
-GET_ROUTES = (features.handle, static.handle, satellite.handle, plats.handle_get,
+GET_ROUTES = (osm_tiles.handle, features.handle, static.handle, satellite.handle, plats.handle_get,
               stage_two.handle_get, exports.handle, runs.handle_get)

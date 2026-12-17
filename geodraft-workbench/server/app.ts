@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import type { ServerConfig } from './config.ts';
 import { EngineClient } from './http/engine-client.ts';
 import { installRequestGuard } from './http/request-guard.ts';
+import { registerOsmTileController } from './modules/basemap/osm-tile-controller.ts';
 import { registerBoundaryController } from './modules/boundary/boundary-controller.ts';
 import { HttpBoundaryEngine } from './modules/boundary/http-boundary-engine.ts';
 import { registerCrsController } from './modules/crs/crs-controller.ts';
@@ -30,6 +31,7 @@ export async function createApp(config: ServerConfig) {
   registerBoundaryController(app, { engine: new HttpBoundaryEngine(engine) });
   await registerPlatController(app, { engine: new HttpPlatEngine(engine) });
   registerSatelliteController(app, { engine: new HttpSatelliteEngine(engine) });
+  registerOsmTileController(app, { engine });
 
   if (config.webDirectory) await registerWorkbenchView(app, config.webDirectory);
   return app;

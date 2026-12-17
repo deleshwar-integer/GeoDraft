@@ -17,7 +17,8 @@ export const BASEMAPS: Record<BasemapId, Basemap> = {
   street: {
     id: 'street',
     label: 'Street',
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    // Fetched and cached by the engine through the workbench API: OpenStreetMap refuses viewers that send no Referer.
+    url: '/api/osm-tiles/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 21,
     maxNativeZoom: 19,

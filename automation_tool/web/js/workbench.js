@@ -254,7 +254,7 @@ function showPlatResult(geography, options, bounds) {
   empty.hidden = frame.hidden = mapElement.hidden = true;
   platResult.hidden = false;
   if (!platResultMap) {
-    const street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    const street = L.tileLayer("/api/osm-tiles/{z}/{x}/{y}.png",
       {maxNativeZoom: 19, maxZoom: 22, attribution: "&copy; OpenStreetMap contributors"});
     const satellite = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -545,7 +545,7 @@ function initializeSiteMap() {
   get("site-map").hidden = get("site-tools").hidden = false;
   get("locate-base").disabled = false;
   siteMap = L.map("site-map", {worldCopyJump: true, attributionControl: false}).fitWorld();
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  L.tileLayer("/api/osm-tiles/{z}/{x}/{y}.png", {
     attribution: "&copy; OpenStreetMap contributors", maxNativeZoom: 19, maxZoom: 22
   }).addTo(siteMap);
   editorBoundary = L.geoJSON(null, {style: {color: "#d51c52", weight: 3}}).addTo(siteMap);
@@ -862,7 +862,7 @@ function showBoundary(result) {
   if (window.L) {
     if (!map) {
       map = L.map(mapElement, {attributionControl: false});
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      L.tileLayer("/api/osm-tiles/{z}/{x}/{y}.png", {
         attribution: "&copy; OpenStreetMap contributors", maxZoom: 19
       }).addTo(map);
     }

@@ -85,7 +85,10 @@ def render_preview(bounds, boundary, roads, buildings, *, nodes=None, intersecti
         {% endmacro %}
     """)
     attribution_control.add_to(preview)
-    street = folium.TileLayer("OpenStreetMap", name="Street map", show=hd_overlay is None,
+    # Fetched through the server that serves this preview (app/routes/osm_tiles.py), which OpenStreetMap accepts
+    # even when the viewer sends no Referer.
+    street = folium.TileLayer("/api/osm-tiles/{z}/{x}/{y}.png", attr="&copy; OpenStreetMap contributors",
+                              name="Street map", show=hd_overlay is None,
                               max_native_zoom=19, max_zoom=24, control=False).add_to(preview)
     basemaps = [("Street map", street)]
     if has_imagery and hd_overlay is None:
