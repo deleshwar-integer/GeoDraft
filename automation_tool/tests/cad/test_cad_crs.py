@@ -1,5 +1,6 @@
 import json
 from math import atan2, dist
+from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
 import ezdxf
@@ -31,6 +32,24 @@ def test_automatic_cad_grid_has_native_definition(lon, lat, epsg):
     assert metadata["base_point"]["latitude"] == lat
     assert native_geodata_definition(projection.candidate.crs)
     assert projection.unit_code == (21 if epsg in (2264, 3435) else 6)
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("epsg", [2264, 3435])
+def test_native_definition_survives_dxf_with_any_checkout_line_endings(monkeypatch, tmp_path, epsg, newline):
+    """Git on Windows can check nc83f.xml out with CRLF. A carriage return left in the text splits a DXF line."""
+    read_bytes = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda path: (
+        read_bytes(path).replace(b"\r\n", b"\n").replace(b"\n", newline)
+        if path.name == "nc83f.xml" else read_bytes(path)))
+    definition = native_geodata_definition(CRS.from_epsg(epsg))
+    drawing = ezdxf.new("R2018")
+    drawing.modelspace().new_geodata().coordinate_system_definition = definition
+    path = tmp_path / "drawing.dxf"
+    drawing.saveas(path)
+    saved = ezdxf.readfile(path).modelspace().get_geodata()
+    assert saved.coordinate_system_definition == definition
+    assert "\r" not in definition
 
 
 def test_automatic_crs_looks_at_the_full_boundary_and_respects_manual_selection():

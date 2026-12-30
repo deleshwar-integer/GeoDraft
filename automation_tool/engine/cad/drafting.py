@@ -111,7 +111,8 @@ def native_geodata_definition(crs):
     if epsg == 3435:
         return illinois_east_definition(crs)
     if epsg == 2264:
-        return Path(__file__).with_name("nc83f.xml").read_bytes().decode("utf-8")
+        # Git on Windows can check this file out with CRLF. DXF text must not contain a carriage return.
+        return Path(__file__).with_name("nc83f.xml").read_bytes().decode("utf-8").replace("\r\n", "\n")
     if epsg == 3395:
         definition = EPSG_3395.replace("6.37814e+06", "6378137").replace("6.35675e+06", "6356752.314245179")
         return MAPGUIDE_DECLARATION + definition
