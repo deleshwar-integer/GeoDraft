@@ -76,11 +76,13 @@ def collect_parcels(boundary, options, *, cache_dir=None, progress=None):
     report = {"status": "disabled", "parcel_count": 0, "sources": [], "counties": [], "issues": []}
     report["events"] = []
     event_sequence = 0
-    def emit(message, status="running", *, source="", source_url="", county=""):
+    def emit(message, status="running", *, source="", source_url="", county="", detail=()):
         nonlocal event_sequence
         event_sequence += 1
         event = {"sequence": event_sequence, "timestamp": datetime.now(timezone.utc).isoformat(),
                  "message": message, "status": status, "source": source, "source_url": source_url, "county": county}
+        if detail:
+            event["detail"] = list(detail)
         report["events"].append(event)
         report["events"] = report["events"][-200:]
         if progress:
@@ -156,13 +158,14 @@ def collect_parcels(boundary, options, *, cache_dir=None, progress=None):
         emit("Identifying states and counties intersecting the search area.", source="US Census TIGERweb", source_url="https://tigerweb.geo.census.gov/")
         county_lookup_failed = False
         try:
-            counties = counties_for(area)
+            counties = counties_for(area, notify=lambda message, status="running", detail=(): emit(
+                message, status, source="US Census TIGERweb", detail=detail))
             emit(f"Found {len(counties)} intersecting counties.", "info", source="US Census TIGERweb")
         except ParcelError as error:
             county_lookup_failed = True
             counties = []
             report["issues"].append(str(error))
-            emit("County lookup is unavailable. " + str(error), "error", source="US Census TIGERweb")
+            emit("County lookup is unavailable. " + str(error), "error", source="US Census TIGERweb", detail=error.detail)
         completed = 0
         for county in counties:
             county_report = {key: county[key] for key in ("geoid", "state", "name")}
@@ -180,7 +183,8 @@ def collect_parcels(boundary, options, *, cache_dir=None, progress=None):
                 try:
                     emit("Checking " + source["name"] + " for " + county["name"] + ".", source=source["name"], source_url=source["url"], county=county["name"])
                     rows, result = fetch_source(source, county["area"], limit - len(features), cache_dir=cache_dir,
-                        progress=lambda message: emit(message, source=source["name"], source_url=source["url"], county=county["name"]))
+                        progress=lambda message, status="running", detail=(): emit(message, status, source=source["name"],
+                                                                                  source_url=source["url"], county=county["name"], detail=detail))
                     report["sources"].append({**result, "county_geoid": county["geoid"]})
                     emit(source["name"] + ": " + str(len(rows)) + " outlines " + ("loaded from cache." if result.get("cached") else "downloaded.") + (" Coverage is incomplete." if result["status"] == "partial" else ""),
                          "success" if result["status"] == "success" else "warning", source=source["name"], source_url=source["url"], county=county["name"])
@@ -192,9 +196,9 @@ def collect_parcels(boundary, options, *, cache_dir=None, progress=None):
                         break  # Use one provider per county; do not double draw overlapping providers.
                     county_report["status"] = "empty"
                 except ParcelError as error:
-                    emit(source["name"] + " is unavailable. " + str(error) + " Checking alternatives.", "error", source=source["name"], source_url=source["url"], county=county["name"])
+                    emit(source["name"] + " is unavailable. " + str(error) + " Checking alternatives.", "error", source=source["name"], source_url=source["url"], county=county["name"], detail=error.detail)
                     county_report["status"] = "unavailable"
-                    report["sources"].append({"source": source["name"], "county_geoid": county["geoid"], "status": "unavailable", "error": str(error)})
+                    report["sources"].append({"source": source["name"], "county_geoid": county["geoid"], "status": "unavailable", "error": str(error), "detail": error.detail})
             if county_report["status"] == "success":
                 completed += 1
             elif mode == "auto" and options.get("allow_regrid") is True and county_report["status"] != "partial":
@@ -215,6 +219,7 @@ def collect_parcels(boundary, options, *, cache_dir=None, progress=None):
                                 "partial" if features else "unsupported" if not counties or all(c["status"] == "unsupported" for c in report["counties"]) else "unavailable")
     report.update(parcel_count=len(features), record_limit=limit, retrieved_at=datetime.now(timezone.utc).isoformat())
     if report["status"] in {"unsupported", "unavailable", "empty"}:
+        report["issues"].extend(source["source"] + ": " + source["error"] for source in report["sources"] if source.get("error"))
         report["issues"].append("No parcel outlines loaded. Review source coverage or upload a parcel GeoJSON file.")
     elif report["status"] == "partial":
         report["issues"].append("Parcel coverage is incomplete; a source limit or an unsupported/unavailable county remains.")

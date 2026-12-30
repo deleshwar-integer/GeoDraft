@@ -59,7 +59,7 @@ def test_preview_http_exposes_live_events_before_completion(monkeypatch):
 
 def test_failed_source_is_logged_before_successful_fallback(monkeypatch):
     area=boundary()
-    monkeypatch.setattr(service,'counties_for',lambda *a:[{'geoid':'17097','state':'17','name':'Lake County','area':area.union_all()}])
+    monkeypatch.setattr(service,'counties_for',lambda *a, **k:[{'geoid':'17097','state':'17','name':'Lake County','area':area.union_all()}])
     attempts=[]
     def fetch(source,*args,**kwargs):
         attempts.append(source['id'])
@@ -81,7 +81,7 @@ def test_failed_source_is_logged_before_successful_fallback(monkeypatch):
 
 
 def test_no_public_coverage_is_explicit_and_does_not_call_regrid(monkeypatch):
-    monkeypatch.setattr(service,'counties_for',lambda area:[{'geoid':'99999','state':'99','name':'Unsupported County','area':area}])
+    monkeypatch.setattr(service,'counties_for',lambda area, **kwargs:[{'geoid':'99999','state':'99','name':'Unsupported County','area':area}])
     monkeypatch.setattr(service,'fetch_parcels',lambda *a,**k:pytest.fail('Fallback was not selected'))
     _,report=service.collect_parcels(boundary(),{'enabled':True,'mode':'auto'})
     messages=' '.join(event['message'] for event in report['events'])
@@ -123,7 +123,7 @@ def test_concurrent_previews_are_bounded(monkeypatch):
 
 
 def test_county_lookup_failure_is_unavailable_not_unsupported(monkeypatch):
-    monkeypatch.setattr(service,'counties_for',lambda area:(_ for _ in ()).throw(ParcelError('County service is unreachable.')))
+    monkeypatch.setattr(service,'counties_for',lambda area, **kwargs:(_ for _ in ()).throw(ParcelError('County service is unreachable.')))
     _,report=service.collect_parcels(boundary(),{'enabled':True,'mode':'public'})
     assert report['status']=='unavailable'
     assert any(event['status']=='error' and event['source']=='US Census TIGERweb' for event in report['events'])
