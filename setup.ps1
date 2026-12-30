@@ -5,7 +5,7 @@ $pythonPath = Join-Path $engineDirectory '.venv/Scripts/python.exe'
 $envPath = Join-Path $engineDirectory '.env'
 
 Get-Command python, node, npm.cmd -ErrorAction Stop | Out-Null
-$nodeMajor = & node -p 'process.versions.node.split(".")[0]'
+$nodeMajor = & node -p "process.versions.node.split('.')[0]"
 if ($LASTEXITCODE -ne 0 -or [int]$nodeMajor -lt 24) {
     throw 'Install Node.js 24 or newer before running setup.'
 }
