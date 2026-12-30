@@ -20,7 +20,7 @@ def test_missing_parcels_preserves_normal_geometry_and_measurements(monkeypatch,
         calls.append('regrid')
         if failure=='error':raise RegridError('Regrid returned HTTP 403.')
         return service.empty_frame(),{'source':'Regrid','status':'empty','parcel_count':0,'returned_count':0}
-    def counties(area):return [{'geoid':'17097','state':'17','name':'Lake County','area':area}]
+    def counties(area, **kwargs):return [{'geoid':'17097','state':'17','name':'Lake County','area':area}]
     def public(source,*args,**kwargs):
         calls.append('public')
         if failure=='error':raise ParcelError('Public source unavailable.')

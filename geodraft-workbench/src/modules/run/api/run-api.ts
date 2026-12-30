@@ -66,6 +66,8 @@ export interface ParcelEvent {
   source?: string;
   source_url?: string;
   county?: string;
+  /** Technical lines for debugging: the failed step, the request, and each connection attempt. */
+  detail?: string[];
 }
 
 export interface ParcelReport {

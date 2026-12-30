@@ -2,8 +2,10 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import socket
 from pathlib import Path
 import time
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import requests
@@ -15,24 +17,98 @@ from engine.common.paths import PROJECT_ROOT
 from engine.sources.parcels.address import property_address, text
 
 
+CONNECT_TIMEOUT = 8
+READ_TIMEOUT = 25
+# Hosts whose default route failed but answered over IPv4; later requests start there instead of waiting again.
+_ipv4_hosts = set()
+
+
 class ParcelError(RuntimeError):
-    pass
+    """A user-facing failure. ``detail`` holds one technical line per connection attempt."""
+
+    def __init__(self, message, detail=()):
+        super().__init__(message)
+        self.detail = list(detail)
 
 
-def request_json(url, params, *, post=False):
+def has_ipv6(host):
     try:
-        reply = (requests.post(url, data=params, timeout=(8, 25), allow_redirects=False) if post
-                 else requests.get(url, params=params, timeout=(8, 25), allow_redirects=False))
-        if reply.status_code != 200:
-            raise ParcelError(f"Parcel service returned HTTP {reply.status_code}.")
+        return bool(socket.getaddrinfo(host, 443, socket.AF_INET6, socket.SOCK_STREAM))
+    except OSError:
+        return False
+
+
+def send(url, params, *, post=False, ipv4=False):
+    options = {"data" if post else "params": params, "timeout": (CONNECT_TIMEOUT, READ_TIMEOUT), "allow_redirects": False}
+    if not ipv4:
+        return requests.post(url, **options) if post else requests.get(url, **options)
+    with requests.Session() as session:
+        adapter = requests.adapters.HTTPAdapter()
+        # An IPv4 source address cannot be bound to an IPv6 socket, so only IPv4 addresses are used.
+        # This affects just this session, unlike changing urllib3's process-wide address family.
+        adapter.init_poolmanager(1, 1, source_address=("0.0.0.0", 0))
+        session.mount("https://", adapter)
+        return session.request("POST" if post else "GET", url, **options)
+
+
+def describe_failure(error, seconds):
+    """Return (short reason, technical cause) without echoing raw exception text."""
+    if isinstance(error, requests.exceptions.SSLError):
+        return "secure connection failed", "TLS error"
+    if isinstance(error, requests.exceptions.ConnectTimeout):
+        return "timed out", "no answer while connecting"
+    if isinstance(error, requests.exceptions.Timeout):
+        # The handshake is bounded by the connect timeout, so an early read timeout means it never finished.
+        return "timed out", ("connected, but the secure handshake stalled" if seconds < READ_TIMEOUT
+                             else "connected, but the server sent no reply")
+    if "NameResolutionError" in repr(error) or "getaddrinfo" in repr(error):
+        return "server name could not be found", "DNS lookup failed"
+    return "could not connect", "connection refused, reset or unreachable"
+
+
+def request_json(url, params, *, post=False, step="request", notify=None):
+    """Query a service, retrying once over IPv4 when the default route cannot connect or stalls."""
+    host = urlsplit(url).hostname or ""
+    if host in _ipv4_hosts:
+        routes = [True, False]
+    else:
+        routes = [False, True] if has_ipv6(host) else [False]
+    detail = [f"Step: {step}", f"Request: {'POST' if post else 'GET'} {url}"]
+    reply = reason = None
+    for position, ipv4 in enumerate(routes):
+        label = "IPv4 only" if ipv4 else "default route (IPv6 or IPv4)" if len(routes) > 1 else "IPv4 (server has no IPv6 address)"
+        started = time.monotonic()
+        try:
+            reply = send(url, params, post=post, ipv4=ipv4)
+        except requests.RequestException as error:
+            seconds = time.monotonic() - started
+            reason, cause = describe_failure(error, seconds)
+            detail.append(f"Attempt {position + 1}, {label}: {cause} after {seconds:.1f} s ({type(error).__name__})")
+            if notify and position + 1 < len(routes):
+                notify(f"Connection to {host}: {reason}. Retrying {'by the default route' if ipv4 else 'over IPv4'}.",
+                       "warning", list(detail))
+            continue
+        detail.append(f"Attempt {position + 1}, {label}: HTTP {reply.status_code} after {time.monotonic() - started:.1f} s")
+        if position:
+            _ipv4_hosts.add(host) if ipv4 else _ipv4_hosts.discard(host)
+            if notify:
+                notify(f"Connected to {host} {'over IPv4' if ipv4 else 'by the default route'}.", "info", list(detail))
+        break
+    if reply is None:
+        tried = " Tried the default route and IPv4." if len(routes) > 1 else ""
+        raise ParcelError(f"Connection to {host}: {reason} during {step}.{tried}", detail)
+    if reply.status_code != 200:
+        raise ParcelError(f"Parcel service returned HTTP {reply.status_code} during {step}.", detail)
+    try:
         body = reply.json()
-    except (requests.RequestException, ValueError):
-        raise ParcelError("Parcel service is unreachable or returned invalid JSON.") from None
+    except ValueError:
+        detail.append(f"Reply: {reply.headers.get('Content-Type', 'unknown type')}, {len(reply.content)} bytes, not valid JSON")
+        raise ParcelError(f"{host} replied during {step}, but not with valid JSON.", detail) from None
     if not isinstance(body, dict):
-        raise ParcelError("Parcel service returned an invalid response.")
+        raise ParcelError("Parcel service returned an invalid response.", detail)
     if body.get("error"):
         code = body["error"].get("code", "unknown") if isinstance(body["error"], dict) else "unknown"
-        raise ParcelError(f"Parcel service rejected the query (code {code}).")
+        raise ParcelError(f"Parcel service rejected the query (code {code}) during {step}.", detail)
     return body
 
 
@@ -46,12 +122,13 @@ def esri_polygon(area):
     return json.dumps({"rings": rings, "spatialReference": {"wkid": 4326}})
 
 
-def counties_for(area):
+def counties_for(area, *, notify=None):
     body = request_json(
         "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1/query",
         {"f": "geojson", "where": "1=1", "geometry": ",".join(map(str, area.bounds)),
          "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outSR": 4326,
-         "spatialRel": "esriSpatialRelIntersects", "outFields": "GEOID,STATE,NAME", "returnGeometry": "true"})
+         "spatialRel": "esriSpatialRelIntersects", "outFields": "GEOID,STATE,NAME", "returnGeometry": "true"},
+        step="county lookup", notify=notify)
     if body.get("type") != "FeatureCollection" or not isinstance(body.get("features"), list) or body.get("exceededTransferLimit"):
         raise ParcelError("County lookup returned incomplete or invalid geography.")
     result = []
@@ -90,7 +167,7 @@ def fetch_source(source, area, limit, *, cache_dir=None, progress=None):
         pass
     if progress:
         progress("Connecting to the public parcel service.")
-    metadata = request_json(source["url"], {"f": "json"})
+    metadata = request_json(source["url"], {"f": "json"}, step="reading service information", notify=progress)
     if metadata.get("geometryType") != "esriGeometryPolygon":
         raise ParcelError("Registered parcel source is not a polygon layer.")
     if "geojson" not in metadata.get("supportedQueryFormats", "").lower():
@@ -103,7 +180,8 @@ def fetch_source(source, area, limit, *, cache_dir=None, progress=None):
         progress("Finding matching parcel IDs within the search area.")
     ids_reply = request_json(source["url"] + "/query", {
         "f": "json", "where": "1=1", "geometry": esri_polygon(area), "geometryType": "esriGeometryPolygon",
-        "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "returnIdsOnly": "true"}, post=True)
+        "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "returnIdsOnly": "true"}, post=True,
+        step="parcel ID search", notify=progress)
     ids = ids_reply.get("objectIds")
     if ids is None:
         if "objectIds" in ids_reply:
@@ -127,7 +205,8 @@ def fetch_source(source, area, limit, *, cache_dir=None, progress=None):
                 progress(f"Downloading parcel outlines {start + 1}-{start + len(batch)} of {len(wanted)}.")
             body = request_json(source["url"] + "/query", {
                 "f": "geojson", "objectIds": ",".join(map(str, batch)), "outFields": ",".join(dict.fromkeys(selected_fields)),
-                "outSR": 4326, "returnGeometry": "true"}, post=True)
+                "outSR": 4326, "returnGeometry": "true"}, post=True,
+                step=f"outline download {start + 1}-{start + len(batch)}", notify=progress)
             if body.get("type") != "FeatureCollection" or not isinstance(body.get("features"), list):
                 raise ParcelError("Parcel geometry query returned invalid GeoJSON.")
             capped = capped or body.get("exceededTransferLimit") is True

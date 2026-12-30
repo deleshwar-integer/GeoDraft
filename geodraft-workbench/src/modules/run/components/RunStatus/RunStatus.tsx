@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { Badge, Notice, Progress, type BadgeProps } from '../../../../shared/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Badge, Button, Notice, Progress, type BadgeProps } from '../../../../shared/ui';
+import { PARCEL_STATUS_LABELS, parcelLogText } from '../../lib/parcel-log';
 import { progressPercent } from '../../lib/progress';
 import { useRun, type RunPhase } from '../../state/RunProvider';
 
@@ -14,7 +15,17 @@ const PHASES: Record<RunPhase, { label: string; tone: BadgeProps['tone'] }> = {
 
 /** The run's state as a badge, the engine's stage as a progress bar while it works, and its last message. */
 export function RunStatus() {
-  const { message, phase, progress, busy, parcelEvents } = useRun();
+  const { message, phase, progress, busy, parcelEvents, runId } = useRun();
+  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null);
+  useEffect(() => setCopied(null), [parcelEvents]);
+  async function copyLog() {
+    try {
+      await navigator.clipboard.writeText(parcelLogText(parcelEvents, runId));
+      setCopied('ok');
+    } catch {
+      setCopied('failed');
+    }
+  }
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -37,7 +48,7 @@ export function RunStatus() {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {event.timestamp && <time className="text-surface-500" dateTime={event.timestamp}>{new Date(event.timestamp).toLocaleTimeString()}</time>}
               <Badge tone={event.status === 'error' ? 'error' : event.status === 'warning' ? 'warning' : event.status === 'success' ? 'success' : 'info'}>
-                {event.status === 'running' ? 'In progress' : event.status === 'error' ? 'Unavailable' : event.status === 'warning' ? 'Notice' : event.status === 'success' ? 'Complete' : 'Info'}
+                {PARCEL_STATUS_LABELS[event.status]}
               </Badge>
             </div>
             {event.source && (event.source_url?.startsWith('https://')
@@ -45,9 +56,19 @@ export function RunStatus() {
               : <span className="font-medium">{event.source}</span>)}
             {event.county && <span className="text-xs text-surface-500">{event.county}</span>}
             <p className="break-words">{event.message}</p>
+            {!!event.detail?.length && <details className="text-xs text-surface-500">
+              <summary className="cursor-pointer select-none">Technical details</summary>
+              <ul className="mt-1 grid gap-1 font-mono">
+                {event.detail.map((line, index) => <li key={index} className="break-all">{line}</li>)}
+              </ul>
+            </details>}
           </li>)}
         </ol>
       </div>
+      <Button variant="secondary" size="sm" onClick={() => void copyLog()}>Copy full log</Button>
+      {copied && <p role="status" className="text-xs text-surface-500">
+        {copied === 'ok' ? 'Log copied, including technical details.' : 'The browser blocked copying. Select the log text and copy it instead.'}
+      </p>}
     </section>}
   </div>;
 }

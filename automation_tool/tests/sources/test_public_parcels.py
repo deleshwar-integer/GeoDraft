@@ -78,7 +78,7 @@ def county(boundary, geoid='17097', state='17'):
 
 
 def test_public_selection_and_no_regrid_by_default(monkeypatch, boundary):
-    monkeypatch.setattr(service, 'counties_for', lambda area: [county(boundary)])
+    monkeypatch.setattr(service, 'counties_for', lambda area, **kwargs: [county(boundary)])
     monkeypatch.setattr(service, 'fetch_source', lambda *a, **k: ([feature()], {'source': 'County GIS', 'status': 'success', 'parcel_count': 1}))
     monkeypatch.setattr(service, 'fetch_parcels', lambda *a, **k: pytest.fail('Regrid must remain opt-in'))
     frame, report = service.collect_parcels(boundary, {'enabled': True, 'mode': 'auto'})
@@ -92,7 +92,7 @@ def test_disabled_never_looks_up_counties(monkeypatch, boundary):
 
 
 def test_unsupported_county_is_explicit(monkeypatch, boundary):
-    monkeypatch.setattr(service, 'counties_for', lambda area: [county(boundary, '99999', '99')])
+    monkeypatch.setattr(service, 'counties_for', lambda area, **kwargs: [county(boundary, '99999', '99')])
     monkeypatch.setattr(service, 'fetch_parcels', lambda *a, **k: pytest.fail('Not opted in'))
     frame, report = service.collect_parcels(boundary, {'enabled': True})
     assert frame.empty and report['status'] == 'unsupported'
@@ -100,7 +100,7 @@ def test_unsupported_county_is_explicit(monkeypatch, boundary):
 
 
 def test_county_failure_does_not_discard_other_county(monkeypatch, boundary):
-    monkeypatch.setattr(service, 'counties_for', lambda area: [county(boundary), county(boundary, '99999', '99')])
+    monkeypatch.setattr(service, 'counties_for', lambda area, **kwargs: [county(boundary), county(boundary, '99999', '99')])
     monkeypatch.setattr(service, 'fetch_source', lambda *a, **k: ([feature()], {'source': 'County GIS', 'status': 'success', 'parcel_count': 1}))
     frame, report = service.collect_parcels(boundary, {'enabled': True})
     assert len(frame) == 1 and report['status'] == 'partial'
@@ -108,14 +108,14 @@ def test_county_failure_does_not_discard_other_county(monkeypatch, boundary):
 
 
 def test_shared_parcel_is_deduplicated_across_counties(monkeypatch, boundary):
-    monkeypatch.setattr(service, 'counties_for', lambda area: [county(boundary, '55001', '55'), county(boundary, '55003', '55')])
+    monkeypatch.setattr(service, 'counties_for', lambda area, **kwargs: [county(boundary, '55001', '55'), county(boundary, '55003', '55')])
     monkeypatch.setattr(service, 'fetch_source', lambda *a, **k: ([feature()], {'source': 'County GIS', 'status': 'success', 'parcel_count': 1}))
     frame, report = service.collect_parcels(boundary, {'enabled': True})
     assert len(frame) == 1 and report['status'] == 'success'
 
 
 def test_explicit_regrid_fallback_for_unsupported_county(monkeypatch, boundary):
-    monkeypatch.setattr(service, 'counties_for', lambda area: [county(boundary, '99999', '99')])
+    monkeypatch.setattr(service, 'counties_for', lambda area, **kwargs: [county(boundary, '99999', '99')])
     monkeypatch.setattr(service, 'settings', lambda: {'REGRID_API_KEY': 'secret'})
     monkeypatch.setattr(service, 'fetch_parcels', lambda *a, **k: (gpd.GeoDataFrame.from_features([feature()], crs=4326), {'source':'Regrid', 'status':'success','parcel_count':1}))
     frame, report = service.collect_parcels(boundary, {'enabled': True, 'allow_regrid': True})

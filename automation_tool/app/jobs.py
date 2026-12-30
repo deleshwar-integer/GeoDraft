@@ -56,8 +56,8 @@ class Job:
     def status(self):
         code = self.process.poll()
         with self.log.open("rb") as stream:
-            stream.seek(max(0, self.log.stat().st_size - 16384))
-            log = stream.read(16384).decode("utf-8", errors="replace")
+            stream.seek(max(0, self.log.stat().st_size - 65536))
+            log = stream.read(65536).decode("utf-8", errors="replace")
         parcel_events = []
         for line in log.splitlines():
             if line.startswith("Parcel event: "):
