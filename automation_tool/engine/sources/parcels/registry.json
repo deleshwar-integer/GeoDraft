@@ -1,0 +1,151 @@
+[
+  {
+    "id": "wi-state",
+    "name": "Wisconsin Statewide Parcels",
+    "state": "55",
+    "url": "https://services3.arcgis.com/n6uYoouQZW75n5WI/arcgis/rest/services/Wisconsin_Statewide_Parcels_DB/FeatureServer/0",
+    "id_fields": [
+      "STATEID",
+      "PARCELID"
+    ],
+    "address_fields": [
+      "SITEADRESS"
+    ],
+    "publisher": "Wisconsin DOA / State Cartographer?s Office",
+    "documentation": "https://www.sco.wisc.edu/data/parcels/",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution and consult source terms; not a boundary survey.",
+    "number_fields": [
+      "ADDNUM"
+    ]
+  },
+  {
+    "id": "nc-state",
+    "name": "NC OneMap Parcels",
+    "state": "37",
+    "url": "https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1",
+    "id_fields": [
+      "parno",
+      "altparno"
+    ],
+    "address_fields": [
+      "siteadd"
+    ],
+    "publisher": "NC OneMap / contributing counties",
+    "documentation": "https://www.nconemap.gov/pages/parcels",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution and consult source terms; not a boundary survey.",
+    "number_fields": [
+      "saddno"
+    ]
+  },
+  {
+    "id": "vt-state",
+    "name": "Vermont Statewide Parcels",
+    "state": "50",
+    "url": "https://services1.arcgis.com/BkFxaEFNwHqX3tAw/ArcGIS/rest/services/FS_VCGI_VTPARCELS_WM_NOCACHE_v2/FeatureServer/1",
+    "id_fields": [
+      "SPAN",
+      "PARCID"
+    ],
+    "address_fields": [
+      "E911ADDR"
+    ],
+    "publisher": "Vermont Center for Geographic Information / municipalities",
+    "documentation": "https://vcgi.vermont.gov/data-and-programs/parcel-program",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution and consult source terms; not a boundary survey."
+  },
+  {
+    "id": "mt-state",
+    "name": "Montana Cadastral Parcels",
+    "state": "30",
+    "url": "https://gis.dnrc.mt.gov/arcgis/rest/services/DNRALL/Cadastral/MapServer/0",
+    "id_fields": [
+      "PARCELID",
+      "PropertyID"
+    ],
+    "address_fields": [
+      "AddressLine1"
+    ],
+    "publisher": "Montana DNRC / Montana State Library",
+    "documentation": "https://www.msl.mt.gov/geoinfo/msdi/cadastral/",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution and consult source terms; not a boundary survey."
+  },
+  {
+    "id": "ny-state",
+    "name": "New York Public Tax Parcels",
+    "state": "36",
+    "url": "https://gisservices.its.ny.gov/arcgis/rest/services/NYS_Tax_Parcels_Public/FeatureServer/0",
+    "id_fields": [
+      "PRINT_KEY",
+      "SBL",
+      "SWIS_SBL_ID"
+    ],
+    "address_fields": [],
+    "publisher": "NYS ITS Geospatial Services / participating counties",
+    "documentation": "https://gis.ny.gov/parcels",
+    "coverage_note": "Only participating counties that permit public sharing.",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution and consult source terms; not a boundary survey.",
+    "address_components": [
+      "LOC_ST_NBR",
+      "LOC_STREET"
+    ],
+    "number_fields": [
+      "LOC_ST_NBR"
+    ]
+  },
+  {
+    "id": "il-lake-hosted",
+    "name": "Lake County Open Data Parcels",
+    "county": "17097",
+    "url": "https://services3.arcgis.com/HESxeTbDliKKvec2/arcgis/rest/services/OpenData_ParcelPolygons/FeatureServer/0",
+    "id_fields": [
+      "PIN",
+      "PARCEL_NUM"
+    ],
+    "address_fields": [
+      "situs_addr_line_1_First"
+    ],
+    "publisher": "Lake County Illinois GIS Division",
+    "documentation": "https://catalog.data.gov/dataset/lakecountyparcels",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public county tax parcel data; retain attribution. Not a property survey."
+  },
+  {
+    "id": "il-lake",
+    "name": "Lake County Tax Parcels",
+    "county": "17097",
+    "url": "https://maps.lakecountyil.gov/arcgis/rest/services/GISMapping/WABParcels/MapServer/12",
+    "id_fields": [
+      "PIN"
+    ],
+    "address_fields": [
+      "situs_addr_line_1"
+    ],
+    "publisher": "Lake County Illinois GIS Division",
+    "documentation": "https://www.lakecountyil.gov/636/GISMaps",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution and consult source terms; not a boundary survey."
+  },
+  {
+    "id": "nj-state",
+    "name": "New Jersey Composite Parcels",
+    "state": "34",
+    "url": "https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/Parcels_Composite_NJ_WM/FeatureServer/0",
+    "id_fields": [
+      "PAMS_PIN",
+      "PIN",
+      "PROP_LOC"
+    ],
+    "address_fields": [
+      "PROP_LOC"
+    ],
+    "publisher": "NJ Office of GIS and contributing counties/municipalities",
+    "documentation": "https://njgin.nj.gov/njgin/infoservices/parcels/",
+    "reviewed_on": "2026-12-15",
+    "usage_note": "Public GIS reference data. Retain publisher attribution; consult source terms. Not a property survey."
+  }
+]

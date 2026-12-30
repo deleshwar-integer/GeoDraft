@@ -1,8 +1,10 @@
 """JSON POST endpoints: the body is parsed once, then one function answers each endpoint."""
 from app.payload import read_json_object, send_failure
-from app.routes import boundary, crs, plats, roads, runs
+from app.routes import boundary, crs, parcels, plats, roads, runs
 
 ENDPOINTS = {
+    "/api/parcels/preview": parcels.preview,
+    "/api/parcels/preview/start": parcels.start_preview,
     "/api/runs": runs.prepare,
     "/api/boundary/convert": boundary.convert_upload,
     "/api/crs": crs.preview,

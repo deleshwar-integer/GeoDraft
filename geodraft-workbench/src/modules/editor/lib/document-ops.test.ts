@@ -43,7 +43,8 @@ describe('document operations', () => {
     const { doc: next, id } = addLine(doc, { ...line('observed_road_edges', [[0, 1], [1, 1]]), manual: true });
     expect(next.lines[id].manual).toBe(true);
     expect(next.lines[first]).toBe(doc.lines[first]);
-    expect(next.layers).toContain('observed_road_edges');
+    // The engine's own lines of that layer may still be on their way.
+    expect(next.layers).toEqual(['road_left_edges']);
   });
 
   it('moves only the listed vertices', () => {

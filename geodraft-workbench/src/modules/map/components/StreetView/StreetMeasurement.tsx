@@ -11,7 +11,7 @@ import { DistanceRuler } from '../MapToolbar/DistanceRuler';
 export interface StreetMeasurementData {
   lines: readonly { points: LngLat[]; color: string; dashed: boolean }[];
   survey?: FeatureCollection;
-  basemap: Exclude<BasemapId, 'street'>;
+  basemap: Exclude<BasemapId, 'street' | 'cad'>;
 }
 
 const MEASURE_ZOOM = 20;

@@ -71,7 +71,8 @@ export function registerSatelliteController(app: FastifyInstance, { engine }: Sa
           ? problem(reply, 404, NO_IMAGERY)
           : problem(reply, 502, 'Google imagery is unavailable for this view.');
       }
-      reply.header('cache-control', 'private, max-age=300');
+      reply.header('cache-control', tile.cacheHeaders?.['cache-control'] ?? 'no-store');
+      for (const [name, value] of Object.entries(tile.cacheHeaders ?? {})) reply.header(name, value);
       return engineFileResponse(reply, tile);
     } catch (error) {
       request.log.warn({ err: error }, 'Automation engine unavailable');

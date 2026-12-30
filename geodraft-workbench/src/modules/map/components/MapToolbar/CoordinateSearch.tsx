@@ -30,11 +30,11 @@ export function CoordinateSearch({ hasPin, onFound, onClear }: CoordinateSearchP
         spellCheck={false} autoComplete="off" className="h-8 flex-1 text-xs" />
       <Button type="submit" variant="secondary" size="sm" className="size-8 shrink-0 p-0" aria-label="Go to these coordinates"
         title="Go to these coordinates" disabled={!text.trim()}>
-        <Search size={14} aria-hidden="true" />
+        <Search size={11} aria-hidden="true" />
       </Button>
       {hasPin && <Button type="button" variant="ghost" size="sm" className="size-8 shrink-0 p-0" aria-label="Remove the pin"
         title="Remove the pin" onClick={() => { setText(''); setError(''); onClear(); }}>
-        <X size={14} aria-hidden="true" />
+        <X size={11} aria-hidden="true" />
       </Button>}
     </div>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}

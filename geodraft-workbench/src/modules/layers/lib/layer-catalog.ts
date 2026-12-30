@@ -19,6 +19,8 @@ export interface LayerStyle {
 export const DEFAULT_POINT_RADIUS = 3;
 
 const STYLES: Record<string, LayerStyle> = {
+  parcel_original: { color: '#d946ef', weight: 2, fillOpacity: 0, dashArray: '7 5' },
+  parcels: { color: '#f59e0b', weight: 1.5, fillOpacity: 0 },
   boundary: { color: '#ef4444', weight: 1.5, fillOpacity: 0.04 },
   roads: { color: '#d4a24c', weight: 1.5, fillOpacity: 0 },
   buildings: { color: '#a78bfa', weight: 1.5, fillOpacity: 0.14 },
@@ -72,7 +74,17 @@ export function featureStyle(key: string, properties: Properties): LayerStyle {
 }
 
 /** Start with the DA boundary, draft centerline, and ROW and BOC edges. */
-const DEFAULT_ON = new Set(['boundary', 'road_centerlines', 'plat_boc_centerlines', 'plat_row_edges', 'plat_boc_edges']);
+const DEFAULT_ON = new Set(['parcels', 'boundary', 'road_centerlines', 'plat_boc_centerlines', 'plat_row_edges', 'plat_boc_edges']);
+
+/** The only layers the menu lists for now: the DA, parcels, and the BOC, EOP and ROW edges with their measurements. */
+const VISIBLE_LAYERS = new Set([
+  'parcel_original', 'parcels', 'boundary',
+  'plat_boc_edges', 'plat_eoc_edges', 'plat_row_edges', 'plat_boc_centerlines', 'plat_width_dimensions',
+]);
+
+export function isVisibleLayer(name: string) {
+  return VISIBLE_LAYERS.has(layerKey(name));
+}
 
 export function isDefaultLayer(name: string) {
   return DEFAULT_ON.has(layerKey(name));

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import L from 'leaflet';
+import type { LineIndex } from '../lib/line-index';
 import { snapVertex } from '../lib/snap-vertex';
 import { sketchPath } from '../lib/curves';
 import { toLatLngs, toLngLat } from '../lib/leaflet-helpers';
@@ -10,7 +11,7 @@ import { useEditor } from '../state/EditorProvider';
 const PATH_STYLE: L.PathOptions = { color: '#ff00d4', weight: 1.5, dashArray: '6 6', interactive: false };
 
 /** Click to place points for a new road line, with a live preview that follows the cursor. */
-export function useDrawTool(visible: ReadonlySet<string>, active: boolean) {
+export function useDrawTool(index: LineIndex, visible: ReadonlySet<string>, active: boolean) {
   const map = useMap();
   const { state, dispatch } = useEditor();
   const { tool, drawMode, draft, doc, radiusCurve } = state;
@@ -27,7 +28,7 @@ export function useDrawTool(visible: ReadonlySet<string>, active: boolean) {
         dispatch({ type: 'stop-drawing' });
         return;
       }
-      const point = snapVertex(map, doc, visible, event.latlng) ?? toLngLat(event.latlng);
+      const point = snapVertex(map, index, doc, visible, event.latlng) ?? toLngLat(event.latlng);
       dispatch({ type: 'add-draft-point', point });
     };
     // A double-click also clicks twice at one spot. The repeat is dropped when the line is finished.
@@ -42,7 +43,7 @@ export function useDrawTool(visible: ReadonlySet<string>, active: boolean) {
       map.doubleClickZoom.enable();
       container.style.cursor = '';
     };
-  }, [map, tool, active, dispatch, doc, visible, drawMode, draft]);
+  }, [map, tool, active, dispatch, index, doc, visible, drawMode, draft]);
 
   useEffect(() => {
     if (!active || tool !== 'draw') return;
@@ -53,7 +54,7 @@ export function useDrawTool(visible: ReadonlySet<string>, active: boolean) {
     path.setLatLngs(toLatLngs(sketchPath(draft, drawMode, radiusCurve)));
 
     const onMove = (event: L.LeafletMouseEvent) => {
-      const snap = snapVertex(map, doc, visible, event.latlng);
+      const snap = snapVertex(map, index, doc, visible, event.latlng);
       if (snap) snapMarker.setLatLng([snap[1], snap[0]]).addTo(map);
       else snapMarker.remove();
       if (drawMode === 'radius' && draft.length === 2) return;
@@ -67,5 +68,5 @@ export function useDrawTool(visible: ReadonlySet<string>, active: boolean) {
       dots.remove();
       snapMarker.remove();
     };
-  }, [map, tool, active, drawMode, draft, doc, visible, radiusCurve]);
+  }, [map, tool, active, drawMode, draft, index, doc, visible, radiusCurve]);
 }

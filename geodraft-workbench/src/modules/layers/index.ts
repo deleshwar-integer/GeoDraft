@@ -1,3 +1,4 @@
+export { LayerLoadingStatus } from './components/LayerLoadingStatus';
 export { LayerOverlays } from './components/LayerOverlays';
 export { LayerPanel } from './components/LayerPanel';
 export { useBoundaryBounds } from './hooks/useBoundaryBounds';

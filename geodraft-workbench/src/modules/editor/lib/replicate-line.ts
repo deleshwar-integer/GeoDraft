@@ -20,8 +20,9 @@ export function replicateLine(line: EditorLine, mode: Exclude<ReplicaMode, 'inte
   }
   const { id: _id, ...source } = line;
   const properties = { ...source.properties };
-  if (Array.isArray(properties.corner_fit_arcs)) {
-    properties.corner_fit_arcs = properties.corner_fit_arcs.map((arc: LngLat[]) => arc.map(transform));
+  for (const key of ['corner_fit_arcs', 'shaped_curves']) {
+    const curves = properties[key];
+    if (Array.isArray(curves)) properties[key] = curves.map((curve: LngLat[]) => curve.map(transform));
   }
   return { ...source, points: line.points.map(transform), properties };
 }

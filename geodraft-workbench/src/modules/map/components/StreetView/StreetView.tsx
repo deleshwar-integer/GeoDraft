@@ -47,9 +47,9 @@ export function StreetView({ measurement }: { measurement: StreetMeasurementData
 
   return <>
     {!start && <Button variant="secondary" size="sm"
-      className="geodraft-map-toolbar absolute bottom-9 right-3 z-[1000] size-10 rounded-xl border-edge bg-panel p-0 shadow-lg"
+      className="geodraft-map-toolbar absolute bottom-[calc(2.25rem+var(--map-inset-bottom,0px))] right-3 z-[1000] size-[26px] rounded-md border-edge bg-panel p-0 shadow-lg"
       title="Open Google Street View" aria-label="Open Google Street View" onClick={open}>
-      <PersonStanding size={22} className="text-yellow-400" aria-hidden="true" />
+      <PersonStanding size={15} className="text-yellow-400" aria-hidden="true" />
     </Button>}
     {start && <StreetViewOverlay apiKey={key} start={start} onClose={close} measurement={measurement} />}
   </>;

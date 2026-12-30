@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react';
+import { useMapViewVersion } from './useMapViewVersion';
 import type { Bounds } from '../../../shared/types/geo';
 import { useMap } from '../state/MapContext';
 
 /** The visible area, refreshed when panning or zooming ends. */
 export function useMapBounds() {
   const map = useMap();
+  const version = useMapViewVersion();
   const [bounds, setBounds] = useState<Bounds>(() => readBounds(map));
 
   useEffect(() => {
-    const update = () => setBounds(readBounds(map));
-    map.on('moveend', update);
-    update();
-    return () => { map.off('moveend', update); };
-  }, [map]);
+    setBounds(readBounds(map));
+  }, [map, version]);
 
   return bounds;
 }

@@ -4,11 +4,16 @@ import { useMap } from '../../map';
 import { useEditor } from '../state/EditorProvider';
 import { fitCulDeSac } from '../lib/cul-de-sac';
 import { toLatLngs } from '../lib/leaflet-helpers';
+import { trackDrag } from '../map/drag-lifecycle';
 
 export function useCulDeSacTool(visible: ReadonlySet<string>, active: boolean) {
   const map=useMap();
   const {state,dispatch}=useEditor();
-  const {tool,doc,culPicks,culPoints,culOptions,culEditingId}=state;
+
+
+  const {tool,doc,culRepairing,culEditingId,culPicks,culPoints,culOptions,culEditApproaches}=state;
+  const showing=tool==='cul-de-sac';
+
   useEffect(()=>{
     if (!active || tool!=='cul-de-sac') return;
     const container=map.getContainer();
@@ -17,20 +22,21 @@ export function useCulDeSacTool(visible: ReadonlySet<string>, active: boolean) {
     const zoom=map.doubleClickZoom.enabled();
     map.doubleClickZoom.disable();
     const click=(e:L.LeafletMouseEvent)=>{
-      if (culPicks.length===2) dispatch({type:'cul-point',point:[e.latlng.lng,e.latlng.lat]});
+      if (!culEditApproaches&&culPicks.length===2) dispatch({type:'cul-point',point:[e.latlng.lng,e.latlng.lat]});
     };
     map.on('click',click);
     return ()=>{map.off('click',click);container.style.cursor=previous;if(zoom) map.doubleClickZoom.enable();};
-  },[map,active,tool,culPicks,dispatch]);
+  },[map,active,tool,culPicks,culEditApproaches,dispatch]);
   useEffect(()=>{
-    if (!active || tool!=='cul-de-sac') return;
+    if (!active || !showing) return;
     const group=L.layerGroup().addTo(map);
-    [...culPicks.map(p=>p.point),...culPoints].forEach((p,i)=>{
+    // Pick indicators are only needed while the construction is incomplete.
+    if(culPoints.length<3) [...culPicks.map(p=>p.point),...culPoints].forEach((p,i)=>{
       L.circleMarker([p[1],p[0]],{radius:5,color:'#0284c7',fillOpacity:1,interactive:false})
-        .bindTooltip(i<2 ? 'Edge '+(i+1) : 'Bulb point '+(i-1),{permanent:true,direction:'top'}).addTo(group);
+        .bindTooltip(i<2 ? 'Edge '+(i+1) : 'Bulb point '+(i-1),{direction:'top'}).addTo(group);
     });
     if(culPicks.every(p=>visible.has(doc.lines[p.lineId]?.layer))) {
-      const fit=fitCulDeSac(doc,culPicks,culPoints,culOptions,culEditingId);
+      const fit=fitCulDeSac(doc,culPicks,culPoints,culOptions,culEditingId,culRepairing);
       const previews=[0,1,2].map(i=>L.polyline(toLatLngs(fit.paths[i]??[]),{color:'#008cff',weight:3,interactive:false}).addTo(group));
       if(culPoints.length===3){
         const handle=(point: import('../../../shared/types/geo').LngLat,label:string,index:number|null)=>{
@@ -57,15 +63,19 @@ export function useCulDeSacTool(visible: ReadonlySet<string>, active: boolean) {
               points=(fit.bulbPoints.length===3?fit.bulbPoints:culPoints).map((p,i)=>i===index?moved:p);
               options={...options,bulbFt:''};
             }
-            const preview=fitCulDeSac(doc,culPicks,points,options,culEditingId);
+            const preview=fitCulDeSac(doc,culPicks,points,options,culEditingId,culRepairing);
             previews.forEach((line,i)=>{line.setLatLngs(toLatLngs(preview.paths[i]??[]));});
           };
-          marker.on('drag',()=>update(false)).on('dragend',()=>update(true));
+          trackDrag(marker,{
+            move:()=>update(false),
+            drop:()=>update(true),
+            reset:()=>previews.forEach((line,i)=>{line.setLatLngs(toLatLngs(fit.paths[i]??[]));}),
+          });
         };
         (fit.bulbPoints.length===3?fit.bulbPoints:culPoints).forEach((point,i)=>handle(point,'Drag bulb point '+(i+1)+' to refit',i));
         if(fit.center) handle(fit.center,'Drag bulb centre',null);
       }
     }
     return ()=>{group.remove();};
-  },[map,active,tool,doc,culPicks,culPoints,culOptions,culEditingId,visible,dispatch]);
+  },[map,active,tool,doc,culPicks,culPoints,culOptions,culEditingId,culRepairing,showing,visible,dispatch]);
 }

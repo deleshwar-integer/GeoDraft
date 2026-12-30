@@ -14,9 +14,10 @@ from shapely.geometry import shape
 from engine.cad.drafting import fit_model_view, traces
 
 GROUPS = {
+    "parcels": ("Parcel boundaries", ("PARCEL_BOUNDARIES", "PARCEL_ROW_REVIEW", "REGRID_PARCELS", "PARCEL_ADDRESS_LABELS")),
     "plat_row_edges": ("ROW", ("PLAT_ROW",)),
     "plat_boc_edges": ("BOC", ("PLAT_BOC",)),
-    "plat_eoc_edges": ("EOC", ("PLAT_EOC",)),
+    "plat_eoc_edges": ("EOP", ("PLAT_EOC",)),
     "road_centerlines": ("Road centerlines (inner lines)", ("ROAD_CENTERLINES",)),
     "road_left_edges": ("Drafted left road edges", ("ROAD_LEFT_EDGES",)),
     "road_right_edges": ("Drafted right road edges", ("ROAD_RIGHT_EDGES",)),
@@ -41,7 +42,16 @@ GROUPS = {
     "reference_circle": ("Reference circle", ("GEO_MEASUREMENTS",)),
     "geo_base": ("Geolocation marker and controls", ("GEO_BASE_POINT", "GEO_CONTROL_POINTS")),
     "draft_notes": ("Drawing notes (DXF only)", ("DRAFT_NOTES",)),
+    "drafted_dimensions": ("Drafted dimensions", ("DRAFT_DIMENSIONS",)),
 }
+# What an export holds unless more is asked for: parcels with their house numbers, the DA, and ROW, BOC and edge of
+# pavement with their measurements. Edge of pavement is the EOC survey layer or supplied linework on
+# observed_road_edges, which also holds the lines an engineer drew. The engine's own curves (plat_corner_arcs) and
+# working geometry are left out.
+DEFAULT_LAYERS = frozenset({
+    "parcels", "boundary", "plat_row_edges", "plat_boc_edges", "plat_eoc_edges", "observed_road_edges",
+    "plat_width_dimensions", "drafted_dimensions",
+})
 
 
 PICKABLE_LINES = frozenset({
@@ -108,7 +118,7 @@ def _excluded_line_handles(folder, drawing, selected, line_ids, metadata):
 def layer_catalog(drawing):
     counts = Counter(entity.dxf.layer for entity in drawing.modelspace())
     return [
-        {"id": key, "label": label, "count": sum(counts[name] for name in names)}
+        {"id": key, "label": label, "count": sum(counts[name] for name in names), "default": key in DEFAULT_LAYERS}
         for key, (label, names) in GROUPS.items()
     ]
 

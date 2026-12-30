@@ -15,7 +15,7 @@ def curve_refinement(handler):
     try:
         from engine.curve_refinement.web import ROUTE, dispatch, preview_boundary
     except ImportError:
-        handler.send_json(503, {"error": "Install requirements-curve-refinement.txt to use this POC."})
+        handler.send_json(503, {"error": "Run `uv sync` in automation_tool to use this POC."})
         return True
     if overview_request:
         preview_boundary(handler)
@@ -37,7 +37,7 @@ def stage_comparison(handler):
 
         dispatch(handler, config.RUNS, config.REFERENCE_RUNS, match)
     except ImportError:
-        handler.send_json(503, {"error": "Stage 2 imagery dependencies are unavailable. Install requirements-curve-refinement.txt."})
+        handler.send_json(503, {"error": "Stage 2 imagery dependencies are unavailable. Run `uv sync` in automation_tool."})
     except (OSError, KeyError, ValueError):
         handler.log_error("Could not read the saved Stage 2 comparison.")
         handler.send_json(422, {"error": "Could not read the saved Stage 2 comparison."})
@@ -52,7 +52,7 @@ def imagery_reference(handler):
     try:
         from engine.imagery_reference.web import ROUTE, dispatch, preflight
     except ImportError:
-        handler.send_json(503, {"error": "Install requirements-curve-refinement.txt for imagery reference processing."})
+        handler.send_json(503, {"error": "Run `uv sync` in automation_tool for imagery reference processing."})
         return True
     if discover:
         preflight(handler)
@@ -71,7 +71,7 @@ def boc_alignment(handler):
     try:
         from engine.boc.web import ROUTE, dispatch
     except ImportError:
-        handler.send_json(503, {"error": "Install requirements-curve-refinement.txt to use BOC alignment."})
+        handler.send_json(503, {"error": "Run `uv sync` in automation_tool to use BOC alignment."})
         return True
     match = ROUTE.fullmatch(urlsplit(handler.path).path)
     if match:

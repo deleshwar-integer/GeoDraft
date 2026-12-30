@@ -24,3 +24,14 @@
 .gd-midpoint:hover {
   opacity: 1;
 }
+.gd-road-shift-handle {
+  display: grid;
+  place-items: center;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #a21caf;
+  color: white;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: grab;
+}

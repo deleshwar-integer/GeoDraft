@@ -30,7 +30,7 @@ def render_saved_preview(folder, engineering_layers, *, hd_imagery=None, satelli
         for name in (*engineering_layers, "drafting_points", "reference_circle", "review_points", "review_curves",
                      "plat_row_edges", "plat_boc_edges", "plat_eoc_edges", "plat_field_points",
                      "plat_width_dimensions", "plat_boc_midpoints", "plat_boc_centerlines",
-                     "plat_corner_arcs", "plat_arc_endpoints"):
+                     "plat_corner_arcs", "plat_arc_endpoints", "parcels"):
             filename = f"{name}.geojson"
             if (folder / filename).is_file():
                 engineering[name] = read(filename)
@@ -42,6 +42,11 @@ def render_saved_preview(folder, engineering_layers, *, hd_imagery=None, satelli
                 area = gpd.GeoDataFrame.from_features(boundary["features"], crs=4326)
                 engineering["review_points"] = json.loads(
                     review_points(centerlines.to_crs(metric_crs(area))).to_json(drop_id=True))
+    if engineering and engineering.get("parcels", {}).get("features"):
+        from engine.sources.parcels.display import parcel_lines
+        parcel_frame = gpd.GeoDataFrame.from_features(engineering["parcels"]["features"], crs=4326)
+        area_frame = gpd.GeoDataFrame.from_features(boundary["features"], crs=4326)
+        engineering["parcels"] = json.loads(parcel_lines(parcel_frame, area_frame).to_json(drop_id=True, na="null"))
     georeference = folder / "cad_georeference.json"
     metadata = read(georeference.name) if georeference.is_file() else {}
     base = metadata.get("base_point")
@@ -136,6 +141,19 @@ def render_preview(bounds, boundary, roads, buildings, *, nodes=None, intersecti
         else:
             context_layers.append(layer)
             drawing_layers.append(layer)
+    if engineering and engineering.get("parcels", {}).get("features"):
+        credit = "; ".join(sorted({str(feature.get("properties", {}).get("attribution") or feature.get("properties", {}).get("source", "Parcel GIS provider")) for feature in engineering["parcels"]["features"]}))
+        parcel_layer = folium.GeoJson(engineering["parcels"], name="Parcel boundaries", attribution=escape(credit),
+                       style_function=lambda _: {"color": "#f59e0b", "weight": 1.5, "fillOpacity": 0}).add_to(preview)
+        for feature in engineering["parcels"]["features"]:
+            props = feature.get("properties", {})
+            number = props.get("house_number")
+            lon, lat = props.get("label_lon"), props.get("label_lat")
+            if isinstance(number, str) and number and isinstance(lon, (int, float)) and isinstance(lat, (int, float)):
+                folium.Marker([lat, lon], icon=folium.DivIcon(html='<span style="font-size:11px;font-weight:bold;color:#8a5100;white-space:nowrap">' + escape(number) + '</span>'),
+                              tooltip=escape(str(props.get("address") or "Address unavailable"))).add_to(parcel_layer)
+        export_layers["parcels"] = parcel_layer
+        drawing_layers.append(parcel_layer)
     for name, data, color, radius in (
         ("Road network nodes", nodes, "#126c54", 3),
         ("Intersection candidates", intersections, "#7625a6", 5),

@@ -19,7 +19,7 @@ def load_predictor(checkpoint, config, device):
         from sam2.build_sam import build_sam2
         from sam2.sam2_image_predictor import SAM2ImagePredictor
     except ImportError as exc:
-        raise ValueError("SAM 2 dependencies are missing. See requirements-sam2.txt.") from exc
+        raise ValueError("SAM 2 dependencies are missing. Run `uv sync --group sam2` in automation_tool.") from exc
     if device == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA is unavailable. Run SAM 2 with the CPU device.")
     model = build_sam2(config, str(checkpoint), device=device, apply_postprocessing=False)

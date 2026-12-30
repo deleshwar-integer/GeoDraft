@@ -1,6 +1,6 @@
 import { SectionLabel, Skeleton, SkeletonRegion } from '../../../../shared/ui';
 import { useRun } from '../../../run';
-import { layerKey } from '../../lib/layer-catalog';
+import { isVisibleLayer, layerKey } from '../../lib/layer-catalog';
 import { useLayers } from '../../state/LayersProvider';
 import { LayerToggle } from '../LayerToggle';
 
@@ -21,8 +21,8 @@ export function LayerPanel({ editable = [] }: LayerPanelProps) {
       </SkeletonRegion>
       : layers.length === 0
       ? <p className="text-sm text-muted">Layers appear once a run is open.</p>
-      : layers.map(layer => <LayerToggle key={layer.entry.name} layer={layer}
-        editable={editable.includes(layerKey(layer.entry.name))}
+      : layers.filter(layer => isVisibleLayer(layer.entry.name)).map(layer => <LayerToggle key={layer.entry.name} layer={layer}
+        editable={layerKey(layer.entry.name) !== 'parcel_original' && editable.includes(layerKey(layer.entry.name))}
         onToggle={enabled => toggleLayer(layer.entry.name, enabled)} />)}
   </section>;
 }

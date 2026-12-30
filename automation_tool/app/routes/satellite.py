@@ -17,8 +17,16 @@ def serve(handler):
     tile = re.fullmatch(r"/([0-9]{1,2})/([0-9]{1,7})/([0-9]{1,7})", path)
     try:
         if tile:
-            body, content_type = imagery.tile(*map(int, tile.groups()))
-            handler.send_data(200, body, content_type)
+            body, content_type, headers = imagery.tile(*map(int, tile.groups()), include_headers=True)
+            handler.send_response(200)
+            handler.send_header("Content-Type", content_type)
+            handler.send_header("Content-Length", str(len(body)))
+            handler.send_header("Cache-Control", headers.pop("Cache-Control", "no-store"))
+            for name, value in headers.items():
+                handler.send_header(name, value)
+            handler.send_header("X-Content-Type-Options", "nosniff")
+            handler.end_headers()
+            handler.wfile.write(body)
             return
         if path != "/viewport":
             handler.send_json(404, {"error": "Satellite preview endpoint not found."})

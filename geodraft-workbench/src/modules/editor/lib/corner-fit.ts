@@ -91,7 +91,7 @@ export function fitCorner(doc: EditorDocument, picks: readonly CornerPick[], rad
         : [...line.points.slice(0, segment + 1 + Number(keepInner)), tangent];
       next = setLinePoints(next, line.id, dedupe(points));
     });
-    const inserted = addLine(next, { layer: a.layer, points: arc, properties: { source: 'manual_corner_fit', corner_fit_arcs: [arc] }, manual: false });
+    const inserted = addLine(next, { layer: a.layer, points: arc, properties: { source: 'manual_corner_fit', corner_fit_arcs: [arc], corner_source_line_ids: [a.id, b.id] }, manual: false });
     return { doc: inserted.doc, selected: [inserted.id] };
   }
   return { autoFt, maxFt, chosenFt, arc, apply };

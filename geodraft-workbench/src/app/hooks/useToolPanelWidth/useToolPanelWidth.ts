@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 
-const STORAGE_KEY = 'geodraft_toolpanel_width';
+const STORAGE_KEYS = { forms: 'geodraft_toolpanel_width', tools: 'geodraft_toolpanel_width_tools' };
+/** Edit and Drafting show tools, which need less width than the forms of the other steps. The map gets the rest. */
+export type ToolPanelKind = keyof typeof STORAGE_KEYS;
+/** How wide the column of tools opens: the five tabs of the drafting inspector just fit. */
+export const TOOLS_WIDTH = 272;
 
 /** Narrowest the tool column can be dragged to; below this the Extraction/Runs tabs stop fitting. */
 export const TOOL_PANEL_MIN = 220;
@@ -23,9 +27,13 @@ export function clampToolPanelWidth(width: number, viewportWidth: number): numbe
 export const TOOL_PANEL_COLUMNS =
   'md:grid-cols-[min(var(--tool-w,360px),clamp(265px,25vw,360px))_minmax(0,1fr)]';
 
-function readSaved(): number | null {
+/** The width the column has until the engineer drags it. */
+export const defaultToolPanelWidth = (kind: ToolPanelKind, viewportWidth: number) =>
+  kind === 'tools' ? clampToolPanelWidth(TOOLS_WIDTH, viewportWidth) : Math.round(toolPanelMax(viewportWidth));
+
+function readSaved(kind: ToolPanelKind): number | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEYS[kind]);
     const value = raw === null ? NaN : Number(raw);
     return Number.isFinite(value) ? value : null;
   } catch {
@@ -33,26 +41,27 @@ function readSaved(): number | null {
   }
 }
 
-/** The tool column's width. `null` means "as wide as allowed", which is how it opens until the engineer drags it. */
-export function useToolPanelWidth() {
-  const [width, setWidthState] = useState<number | null>(readSaved);
+/** The tool column's width, kept for each kind of step. `null` means its default, until the engineer drags it. */
+export function useToolPanelWidth(kind: ToolPanelKind) {
+  const [widths, setWidths] = useState(() => ({ forms: readSaved('forms'), tools: readSaved('tools') }));
 
   const setWidth = useCallback((next: number | null) => {
-    setWidthState(next);
+    setWidths(current => ({ ...current, [kind]: next }));
     try {
-      if (next === null) localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, String(next));
+      if (next === null) localStorage.removeItem(STORAGE_KEYS[kind]);
+      else localStorage.setItem(STORAGE_KEYS[kind], String(next));
     } catch { /* private mode */ }
-  }, []);
+  }, [kind]);
 
   // A narrower window lowers the maximum; keep the stored value honest so dragging starts from what is shown.
   useEffect(() => {
     const onResize = () => {
-      setWidthState(current => (current === null ? null : clampToolPanelWidth(current, window.innerWidth)));
+      const fit = (width: number | null) => width === null ? null : clampToolPanelWidth(width, window.innerWidth);
+      setWidths(({ forms, tools }) => ({ forms: fit(forms), tools: fit(tools) }));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  return { width, setWidth };
+  return { width: widths[kind], setWidth };
 }

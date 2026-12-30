@@ -10,7 +10,7 @@ The legacy Illinois whole-road pilot found paired edge evidence at 13–17 of 18
 
 ## Run the Workbench
 
-Install the project dependencies and `requirements-curve-refinement.txt`, then run `.venv/Scripts/python.exe server.py --port 8000`. Complete a plat-assisted base drawing or open the saved Illinois run with `?cad-run=5cf289b4e59bade47d9800d08ef00b2a`.
+Run `uv sync` (it includes the curve-refinement packages), then run `.venv/Scripts/python.exe server.py --port 8000`. Complete a plat-assisted base drawing or open the saved Illinois run with `?cad-run=5cf289b4e59bade47d9800d08ef00b2a`.
 
 1. **Stage 1** generates the base drawing from the DA and GPKG measurements.
 2. **Run Stage 2** selects authorized imagery, reads native road strips, tracks both curb boundaries, and rebuilds validated fixed-width BOC sections before checking the curb returns. Progress shows the active source and checked windows. When display rights allow, the detection report shows the latest native-derived road strip.

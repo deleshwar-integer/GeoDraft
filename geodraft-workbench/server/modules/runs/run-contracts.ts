@@ -9,6 +9,11 @@ export function isRunId(id: string) {
 
 export interface RunEngine {
   start(body: object): Promise<EngineReply>;
+  previewParcels?(body: object): Promise<EngineReply>;
+  startParcelPreview?(body: object): Promise<EngineReply>;
+  getParcelPreview?(id: string): Promise<EngineReply>;
+  parcelDisplay?(id: string): Promise<EngineFile>;
+  parcelOriginal?(id: string): Promise<EngineFile>;
   getStatus(id: string): Promise<EngineReply>;
   exportDraft(id: string, body: object): Promise<EngineFile>;
 }

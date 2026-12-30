@@ -10,6 +10,8 @@ import {
  * run wrote its file, so the plat layers appear only for a run that used a field scan.
  */
 const files: Record<string, Omit<ArtifactMetadata, 'name'>> = {
+  'parcel_original.geojson': { label: 'Original parcel lines - before ROW cleanup', type: GEOJSON },
+  'parcels.geojson': { label: 'Parcel lines - after ROW cleanup', type: GEOJSON },
   'boundary.geojson': { label: 'DA boundary', type: GEOJSON },
   'roads.geojson': { label: 'Mapped roads', type: GEOJSON },
   'buildings.geojson': { label: 'Building footprints', type: GEOJSON },
@@ -27,7 +29,7 @@ const files: Record<string, Omit<ArtifactMetadata, 'name'>> = {
   'road_crossings.geojson': { label: 'Proposed road crossings', type: GEOJSON },
   'plat_row_edges.geojson': { label: 'ROW from plat survey', type: GEOJSON },
   'plat_boc_edges.geojson': { label: 'BOC from plat survey', type: GEOJSON },
-  'plat_eoc_edges.geojson': { label: 'EOC from plat survey', type: GEOJSON },
+  'plat_eoc_edges.geojson': { label: 'EOP from plat survey', type: GEOJSON },
   'plat_field_points.geojson': { label: 'Plat field points', type: GEOJSON },
   'plat_boc_midpoints.geojson': { label: 'BOC midpoint references', type: GEOJSON },
   'plat_boc_centerlines.geojson': { label: 'BOC centerline', type: GEOJSON },
@@ -53,9 +55,12 @@ export class FileRunArtifacts implements RunArtifactStore {
     const folder = await this.directory(id);
     if (!folder || !await this.filePath(folder, 'boundary.geojson')) return null;
 
-    const entries = await Promise.all(Object.entries(files).map(async ([name, metadata]) =>
-      await this.filePath(folder, name) ? { name, ...metadata } : null,
-    ));
+    const entries = await Promise.all(Object.entries(files).map(async ([name, metadata]) => {
+      const available = await this.filePath(folder, name);
+      const originalEvidence = name === 'parcel_original.geojson'
+        && await this.filePath(folder, 'parcel_source.geojson');
+      return available || originalEvidence ? { name, ...metadata } : null;
+    }));
     return entries.filter(entry => entry !== null);
   }
 

@@ -4,6 +4,8 @@ import L from 'leaflet';
 import type { FeatureCollection } from 'geojson';
 import { useMap } from '../../../map';
 import { DEFAULT_POINT_RADIUS, featureLabel, featureStyle, layerKey, layerStyle } from '../../lib/layer-catalog';
+import { useRun } from '../../../run';
+import { parcelLayer } from '../../lib/parcel-layer';
 import { useLayers } from '../../state/LayersProvider';
 
 /** Below this zoom the dimension labels are hidden, as they would overlap into an unreadable band. */
@@ -18,8 +20,9 @@ interface LayerOverlaysProps {
 export function LayerOverlays({ exclude = [] }: LayerOverlaysProps) {
   const map = useMap();
   const { layers } = useLayers();
+  const { parcelPreview } = useRun();
   const group = useRef<L.LayerGroup | null>(null);
-  const rendered = useRef(new Map<string, { data: FeatureCollection; layer: L.GeoJSON }>());
+  const rendered = useRef(new Map<string, { data: FeatureCollection; layer: L.GeoJSON | L.FeatureGroup }>());
   const excluded = exclude.join('|');
 
   useEffect(() => {
@@ -60,7 +63,10 @@ export function LayerOverlays({ exclude = [] }: LayerOverlaysProps) {
       if (!data) continue;
       if (!item) {
         const radius = layerStyle(key).radius ?? DEFAULT_POINT_RADIUS;
-        const layer = L.geoJSON(data, {
+        const credit = document.createElement('span');
+        if (key === 'parcels') credit.textContent = [...new Set(data.features.map(feature => String(feature.properties?.attribution ?? feature.properties?.source ?? 'Parcel GIS provider')))].join('; ');
+        const layer = key === 'parcels' ? parcelLayer(data, map) : L.geoJSON(data, {
+          ...(key === 'parcels' && { attribution: credit.innerHTML }),
           interactive: false,
           style: feature => {
             const { color, weight, fillOpacity, fillColor, dashArray } = featureStyle(key, feature?.properties);
@@ -84,10 +90,10 @@ export function LayerOverlays({ exclude = [] }: LayerOverlaysProps) {
         const bounds = layer.getBounds();
         if (key === 'boundary' && bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 });
       }
-      if (enabled && !skipped.has(key)) target.addLayer(item.layer);
+      if (enabled && !skipped.has(key) && (key !== 'parcels' || !parcelPreview)) target.addLayer(item.layer);
       else target.removeLayer(item.layer);
     }
-  }, [map, layers, excluded]);
+  }, [map, layers, excluded, parcelPreview]);
 
   return null;
 }

@@ -38,20 +38,23 @@ if (roadFile) {
 console.log(roadFile ? 'Saved run segments:' : 'Synthetic segments:', workload.length / 4);
 assert.deepEqual([...clipSegments(new Float64Array([-2,1,4,1,-1,3,3,3,0,0,0,2]), 0,0,2,2)], [0,1,2,1,0,0,0,2]);
 function bench(fn) {
-  for (let i = 0; i < 10; i++) fn(workload, ...bounds);
+  for (let i = 0; i < 10; i++) fn();
   return Array.from({length: 30}, () => {
     const start = performance.now();
-    fn(workload, ...bounds);
+    fn();
     return performance.now() - start;
   }).sort((a, b) => a - b)[15];
 }
-const ts = bench(clipSegments);
-console.log('TypeScript median:', ts.toFixed(2), 'ms');
-const { loadWasm } = await import('../src/modules/viewport-clip/lib/wasm-kernel.ts');
+const { typeScriptStore, wasmStore } = await import('../src/modules/viewport-clip/lib/segment-store.ts');
 const bytes = await readFile(new URL('../public/geometry/geometry.wasm', import.meta.url));
-const clipWasm = await loadWasm(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-const expected = clipSegments(workload, ...bounds);
-assert.deepEqual(clipWasm(workload, ...bounds), expected);
-const rust = bench(clipWasm);
-console.log('Rust/WASM median including buffer copies:', rust.toFixed(2), 'ms');
-console.log('TypeScript/WASM ratio:', (ts / rust).toFixed(2) + 'x');
+const script = typeScriptStore(), rust = await wasmStore(bytes);
+script.load(workload);
+rust.load(workload);
+const expected = script.clip(bounds);
+assert.deepEqual(rust.clip(bounds), expected);
+console.log('Segments inside the view:', expected.length / 4);
+const ts = bench(() => script.clip(bounds));
+console.log('TypeScript, one view:', ts.toFixed(2), 'ms');
+const wasm = bench(() => rust.clip(bounds));
+console.log('Rust/WASM, one view:', wasm.toFixed(2), 'ms', '(TypeScript takes ' + (ts / wasm).toFixed(2) + 'x as long)');
+console.log('Rust/WASM, loading the segments:', bench(() => rust.load(workload)).toFixed(2), 'ms, once per run');

@@ -25,7 +25,7 @@ function fakeEngine(replies: Replies = {}) {
     async tile(zoom, x, y) {
       asked.push(`tile ${zoom}/${x}/${y}`);
       if (replies.down) throw new Error('connect ECONNREFUSED');
-      return replies.tile === undefined ? { status: 200, contentType: 'image/jpeg', body: JPEG } : replies.tile;
+      return replies.tile === undefined ? { status: 200, contentType: 'image/jpeg', body: JPEG, cacheHeaders: { 'cache-control': 'private, max-age=120', age: '10' } } : replies.tile;
     },
     async viewport(query) {
       asked.push(`viewport ${query}`);
@@ -67,7 +67,8 @@ describe('GET /api/google-satellite/tiles/:z/:x/:y', () => {
     const response = await get(engine, '/api/google-satellite/tiles/19/139913/187660');
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toBe('image/jpeg');
-    expect(response.headers['cache-control']).toBe('private, max-age=300');
+    expect(response.headers['cache-control']).toBe('private, max-age=120');
+    expect(response.headers.age).toBe('10');
     expect(response.rawPayload.equals(JPEG)).toBe(true);
     expect(asked).toEqual(['tile 19/139913/187660']);
   });

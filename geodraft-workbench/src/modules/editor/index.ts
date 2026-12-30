@@ -1,5 +1,15 @@
+export { MapViewControls } from './components/EditorLayer/MapViewControls';
 export { EditorLayer } from './components/EditorLayer';
 export { EditorPanel } from './components/EditorPanel';
+export { RowDetectCard } from './components/EditorPanel/RowDetectCard';
+export { RoadEditingTools } from './components/EditorPanel/RoadEditingTools';
 export { collectionsFromDocument } from './lib/features';
-export { EDITABLE_LAYERS, isEditableLayer, type EditableLayerId } from './lib/types';
-export { EditorProvider, useEditor } from './state/EditorProvider';
+export { addLine, removeLines, touchedLineIds } from './lib/document-ops';
+export { LineIndex } from './lib/line-index';
+export { basisOf, checkResult, type ResultBasis, type ResultCheck } from './lib/result-basis';
+export { EDITABLE_LAYERS, isEditableLayer, type EditableLayerId, type EditorDocument, type EditorLine, type Selection } from './lib/types';
+export { useRoadTool } from './hooks/useRoadTool';
+export { ROAD_TOOL_ICONS } from './lib/road-tool-icons';
+export { ROAD_TOOLS } from './lib/road-tools';
+export { SavingNotices } from './components/EditorPanel/SavingNotices';
+export { EditorProvider, useEditor, useSaving } from './state/EditorProvider';

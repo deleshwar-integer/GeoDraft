@@ -6,15 +6,14 @@ This Python CLI extracts mapped roads and buildings for a project boundary from 
 
 ```powershell
 Set-Location C:\POC_Projects\automation_tool
-python -m venv .venv
+uv sync
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 python main.py --boundary data/sample_boundary.geojson --target-crs EPSG:32643 --drawing-unit metre
 python -m pytest
 Start-Process .\output\preview.html
 ```
 
-The first command selects the project. Creating the environment adds the .venv folder, and activation normally prefixes your prompt with (.venv). Installation lists the GIS dependencies. The CLI prints five stages and a summary with counts and road length. Pytest prints an offline test summary. Start-Process opens the interactive map in your default browser. Toggle layers using the control at the top right.
+The first command selects the project. `uv sync` creates the .venv folder and installs the exact versions in uv.lock, including the vision and curve-refinement extras (add `--group sam2` for SAM 2). Activation normally prefixes your prompt with (.venv). To add or upgrade a package, use `uv add` or `uv lock --upgrade-package` and commit pyproject.toml with uv.lock. The CLI prints five stages and a summary with counts and road length. Pytest prints an offline test summary. Start-Process opens the interactive map in your default browser. Toggle layers using the control at the top right.
 
 For a client boundary, replace the sample CRS and drawing unit below with the settings from your AutoCAD drawing. The integration script uses the sample boundary.
 
@@ -58,7 +57,7 @@ app/                    Local HTTP workbench
   jobs.py                 Extraction job and its public report
   payload.py              JSON request parsing and the shared failure reply
   routes/                 One module per feature: runs, plats, boundary, crs, roads,
-                          exports, satellite, stage_two, features, static, json_api
+                          exports, satellite, stage_two, smart_drafting, features, static, json_api
 engine/                 Domain library, one package per concern
   common/                 Project paths and the shared exporter
   boundary/               Project boundary (DA) ingestion and georeferencing
@@ -73,6 +72,7 @@ engine/                 Domain library, one package per concern
   pipeline/               Acquisition, engineering export, saved-run review and the CLI
   curve_refinement/       Optional image-guided curb arc review
   imagery_reference/      Native imagery references and review-only BOC profiles
+  smart_drafting/         Geometry checks and suggested corrections for the workbench's Drafting step
 web/                    Workbench front end, served by app/routes/static.py
   index.html              Page markup
   css/workbench.css       Page styles
@@ -108,7 +108,7 @@ The `all` preset can fall back to an OpenStreetMap bounding-box extract marked `
 
 ## Automated DA engineering drawings
 
-Run extraction with a georeferenced DA boundary. The road and building collector uses a 30 m evidence margin and clips the drawing layers to the DA. It automatically supplements OSM with Overture transportation. Install the project requirements to enable the official Overture client. Set `"overture_buildings": true` in the CLI engineering options JSON to supplement OSM footprints.
+Run extraction with a georeferenced DA boundary. The road and building collector uses a 30 m evidence margin and clips the drawing layers to the DA. It automatically supplements OSM with Overture transportation. The official Overture client is installed by `uv sync`. Set `"overture_buildings": true` in the CLI engineering options JSON to supplement OSM footprints.
 
 The resolver uses mapped widths and explicit engineering inputs. Missing widths stay unresolved by default. Set "planning_widths": true in the engineering options to enable the existing preliminary lane-count and road-class defaults. The map exposes separate corridor, junction, building, dimension and review layers. Dimension labels appear at zoom 17 or closer and use the selected AutoCAD drawing unit. Independent WGS84 GeoJSON files and `road_measurements.json` contain provenance, coverage and metric/imperial quantities. Building service candidates represent proximity to mapped roads.
 
@@ -305,3 +305,13 @@ python -m engine.cad.validation output/cad_examples/usa_new_york/cad_georeferenc
 5. Use SAVEAS to make a DWG with the assigned geolocation. Close and reopen it, verify the assigned CRS and map again, and repeat the three marker comparisons. For an existing drawing, also test the intended INSERT or XREF workflow with the matching units and explicit insertion base. Record whether the assigned DWG reduces setup time or preserves useful settings on reopening. [AutoCAD SAVEAS](https://help.autodesk.com/cloudhelp/2025/ENU/AutoCAD-Core/files/GUID-1FF801F9-7FEE-4494-854D-4704A7784232.htm)
 
 AutoCAD's Windows managed .NET API exposes GeoLocationData and Database.SaveAs. A candidate automation would run in an entitled AutoCAD 2025 host with the matching ObjectARX Managed SDK and .NET 8, assign the drawing reference and save the DWG. Autodesk Platform Services offers a hosted AutoCAD engine for an app bundle with the required entitlement and runtime selection. RealDWG offers separate licensing for file I/O. Desktop map behavior and persistence still require the application test above. The implemented Python output is DXF with the matching sidecar. [AutoCAD 2025 managed SDK setup](https://help.autodesk.com/cloudhelp/2025/ENU/OARX-DevGuide-Managed/files/GUID-23E33075-3C36-48CA-B937-B85606B77F71.htm) [GeoLocationData](https://help.autodesk.com/cloudhelp/2024/ENU/OARX-ManagedRefGuide/files/OARX-ManagedRefGuide-Autodesk_AutoCAD_DatabaseServices_GeoLocationData.html) [Database.SaveAs](https://help.autodesk.com/cloudhelp/2026/ENU/OARX-ManagedRefGuide/files/OARX-ManagedRefGuide-Autodesk_AutoCAD_DatabaseServices_Database_SaveAs_string__MarshalAsUnmanagedType_U1__bool_DwgVersion_Autodesk_AutoCAD_DatabaseServices_SecurityParameters.html) [APS Automation](https://aps.autodesk.com/automation-apis) [RealDWG licensing](https://aps.autodesk.com/developer/overview/realdwg-api)
+
+## Regrid API (optional)
+
+Set `REGRID_API_KEY` in the server-only `automation_tool/.env`. In the extraction UI select **Include parcel boundaries**, then **Regrid API**, or explicitly allow Regrid fallback in **Automatic** mode. A configured key alone does not enable requests. Regrid bills by returned records and account geographic permissions still apply. `REGRID_PARCEL_LIMIT` defaults to 100; the new automatic workflow shares this budget across all fallback requests in one acquisition. Legacy CLI runs can still set `regrid_parcels: true` in engineering options when no new `parcels` settings are present.
+
+Saved-run regeneration reuses downloaded parcel evidence without another request. Regrid's documented datasets do not include driveway geometry, so no driveway outlines are inferred from parcels.
+
+## Automatic public parcel sources
+
+Select **Include parcel boundaries** and **Automatic (public GIS first)**. Use **Show parcels on map** to preview the DA or base-point search area without running roads. Regrid fallback is separately opt-in. See [multi-source parcel coverage, uploads and CLI options](docs/parcels.md).

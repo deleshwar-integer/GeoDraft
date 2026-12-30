@@ -12,6 +12,26 @@ export class HttpRunEngine implements RunEngine {
     return this.client.text('/api/runs/' + encodeURIComponent(id));
   }
 
+  startParcelPreview(body: object) {
+    return this.client.postJson('/api/parcels/preview/start', body);
+  }
+
+  parcelOriginal(id: string) {
+    return this.client.file('/api/runs/' + encodeURIComponent(id) + '/parcel-original.geojson');
+  }
+
+  parcelDisplay(id: string) {
+    return this.client.file('/api/runs/' + encodeURIComponent(id) + '/parcel-display.geojson');
+  }
+
+  getParcelPreview(id: string) {
+    return this.client.text('/api/parcels/previews/' + encodeURIComponent(id));
+  }
+
+  previewParcels(body: object) {
+    return this.client.postJson('/api/parcels/preview', body, 240_000);
+  }
+
   start(body: object) {
     return this.client.postJson('/api/runs', body);
   }

@@ -67,6 +67,14 @@ def prepare(handler, data):
     engineering = data.get("engineering")
     if engineering is not None and not isinstance(engineering, dict):
         raise BoundaryError("invalid_engineering", "Engineering options must be an object.", 400)
+    if engineering and "parcels" in engineering:
+        from engine.sources.parcels.service import validate_options, ParcelError
+        try:
+            validate_options(engineering["parcels"])
+        except ParcelError as error:
+            raise BoundaryError("invalid_parcels", str(error), 400) from error
+    if review_from is None:
+        engineering = {**(engineering or {}), "parcels": {"enabled": True, "mode": "auto", "allow_regrid": True}}
     if "plat_run" in data:
         if review_from:
             raise BoundaryError("invalid_plat_selection", "Start a new extraction for a new plat selection.", 400)
@@ -166,7 +174,8 @@ def manual_draft(handler, run_id: str) -> None:
         file_format = data.get("format", "zip")
         if file_format not in ("dxf", "zip"):
             raise BoundaryError("invalid_format", "Choose a dxf or zip export.", 400)
-        dxf, package, _summary = build_manual_draft(config.RUNS / run_id, data.get("layers"))
+        dxf, package, _summary = build_manual_draft(config.RUNS / run_id, data.get("layers"), data.get("drafting"),
+                                                    all_layers=data.get("all_layers") is True)
     except Exception as error:
         send_failure(handler, error, log="Could not export the manual draft",
                      message="Manual draft export failed. Check the server log.")

@@ -1,3 +1,5 @@
+import { changeSavedCurve, savedCurves } from './saved-curves';
+import { copyLines } from '../../../../shared/draft/draft-document';
 import type { LngLat } from '../../../shared/types/geo';
 import type { EditableLayerId, EditorDocument, EditorLine, Selection, VertexSelection } from './types';
 
@@ -35,7 +37,6 @@ export function addLine(doc: EditorDocument, line: Omit<EditorLine, 'id'>): { do
       ...next,
       lines: { ...next.lines, [id]: { ...line, id } },
       order: [...next.order, id],
-      layers: next.layers.includes(line.layer) ? next.layers : [...next.layers, line.layer],
     },
   };
 }
@@ -43,27 +44,57 @@ export function addLine(doc: EditorDocument, line: Omit<EditorLine, 'id'>): { do
 export function removeLines(doc: EditorDocument, ids: readonly string[]): EditorDocument {
   const gone = new Set(ids.filter(id => id in doc.lines));
   if (!gone.size) return doc;
-  const lines = { ...doc.lines };
+  const lines = copyLines(doc.lines);
   gone.forEach(id => delete lines[id]);
   return { ...doc, lines, order: doc.order.filter(id => !gone.has(id)) };
 }
 
 function withPoints(doc: EditorDocument, id: string, points: LngLat[]): EditorDocument {
-  return { ...doc, lines: { ...doc.lines, [id]: { ...doc.lines[id], points } } };
+  const lines = copyLines(doc.lines);
+  lines[id] = { ...lines[id], points };
+  return { ...doc, lines };
 }
 
 /** Move the listed vertices by the same offset in degrees. */
 export function translateVertices(doc: EditorDocument, vertices: VertexSelection, dLng: number, dLat: number,
   anchor?: { lineId: string; index: number; point: LngLat }): EditorDocument {
-  let next = doc;
+  const lines = copyLines(doc.lines);
+  let moved = false;
   for (const [id, indexes] of Object.entries(vertices)) {
-    const line = next.lines[id];
+    const line = lines[id];
     if (!line) continue;
     const moving = new Set(indexes);
     const points = line.points.map((point, index): LngLat =>
       moving.has(index) ? [point[0] + dLng, point[1] + dLat] : point);
     if (anchor?.lineId === id && moving.has(anchor.index)) points[anchor.index] = anchor.point;
-    next = withPoints(next, id, points);
+    lines[id] = { ...line, points };
+    moved = true;
+  }
+  if (!moved) return doc;
+  let next = { ...doc, lines };
+  // Stretching a shared straight-edge endpoint must not tear it away from a saved curve. Few lines have one, so they are
+  // picked out once: looking through the whole drawing for every moved endpoint takes seconds when many lines move.
+  const curved = doc.order.filter(id => Array.isArray(doc.lines[id].properties.corner_fit_arcs));
+  for (const [id, indexes] of Object.entries(vertices)) {
+    const original = doc.lines[id];
+    if (!original) continue;
+    for (const vertex of indexes) {
+      if (vertex !== 0 && vertex !== original.points.length - 1) continue;
+      const from = original.points[vertex], target = lines[id].points[vertex];
+      for (const otherId of curved) {
+        if (otherId === id || vertices[otherId]?.length || doc.lines[otherId].layer !== original.layer) continue;
+        for (const curve of savedCurves(next.lines[otherId])) {
+          for (const endpoint of ['start', 'end'] as const) {
+            const p = endpoint === 'start' ? curve.points[0] : curve.points.at(-1)!;
+            if (p[0] === from[0] && p[1] === from[1] && (target[0] !== from[0] || target[1] !== from[1])) {
+              const changed = changeSavedCurve(next, otherId, curve.slot, { endpoint, point: target });
+              if (changed === next) return doc; // Reject a collapsed join rather than leave a gap.
+              next = changed;
+            }
+          }
+        }
+      }
+    }
   }
   return next;
 }
@@ -77,15 +108,17 @@ export function insertVertex(doc: EditorDocument, id: string, after: number, poi
 
 /** Remove vertices. A line left with fewer than two vertices is removed whole. */
 export function deleteVertices(doc: EditorDocument, vertices: VertexSelection): EditorDocument {
-  let next = doc;
+  const lines = copyLines(doc.lines);
+  const emptied: string[] = [];
   for (const [id, indexes] of Object.entries(vertices)) {
-    const line = next.lines[id];
+    const line = lines[id];
     if (!line) continue;
     const gone = new Set(indexes);
     const points = line.points.filter((_, index) => !gone.has(index));
-    next = points.length < 2 ? removeLines(next, [id]) : withPoints(next, id, points);
+    if (points.length < 2) emptied.push(id);
+    else lines[id] = { ...line, points };
   }
-  return next;
+  return removeLines({ ...doc, lines }, emptied);
 }
 
 export interface CutPoint {

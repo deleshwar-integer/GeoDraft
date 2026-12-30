@@ -154,6 +154,7 @@ export function buildReportView({ report, measurements }: RawRunReport): ReportV
   const validation = isObject(r.cad_validation) ? r.cad_validation : null;
 
   const stats = [
+    ...(isObject(r.parcels) || isObject(r.regrid) ? [stat('parcels', 'Parcel outlines', formatCount(num(isObject(r.parcels) ? r.parcels.parcel_count : isObject(r.regrid) ? r.regrid.parcel_count : null)))] : []),
     stat('roads', 'Road features', formatCount(num(r.road_feature_count))),
     stat('length', 'Mapped road length', formatDecimal(num(r.mapped_road_line_length_km)), 'km'),
     stat('buildings', 'Buildings', formatCount(num(r.building_feature_count))),

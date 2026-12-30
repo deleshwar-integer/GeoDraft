@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    port: Number(process.env.GEODRAFT_WEB_PORT || 5173),
     proxy: {
       '/api': {
         target: `http://127.0.0.1:${process.env.GEODRAFT_API_PORT || 4173}`,
@@ -14,6 +15,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'server/**/*.test.ts', 'shared/**/*.test.ts'],
   },
 });

@@ -28,6 +28,7 @@ export {
 export { SelectField, type SelectFieldProps } from './SelectField';
 export { Skeleton, SkeletonRegion } from './Skeleton';
 export { Spinner } from './Spinner';
+export { Switch } from './Switch';
 export { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './Table';
 export { Tabs } from './Tabs';
 export { Textarea, textareaVariants, type TextareaProps } from './Textarea';

@@ -8,6 +8,8 @@ import type { SatelliteEngine } from './satellite-contracts.ts';
 export class HttpSatelliteEngine implements SatelliteEngine {
   private readonly client: EngineClient;
   private address: string | null | undefined;
+  private addressRequest: Promise<string | null> | undefined;
+  private readonly pendingTiles = new Map<string, Promise<EngineFile | null>>();
 
   constructor(client: EngineClient) {
     this.client = client;
@@ -18,7 +20,13 @@ export class HttpSatelliteEngine implements SatelliteEngine {
   }
 
   tile(zoom: number, x: number, y: number) {
-    return this.ask(endpoint => this.client.file(`${endpoint}/${zoom}/${x}/${y}`));
+    const key = `${zoom}/${x}/${y}`;
+    const pending = this.pendingTiles.get(key);
+    if (pending) return pending;
+    const request = this.ask(endpoint => this.client.file(`${endpoint}/${key}`))
+      .finally(() => this.pendingTiles.delete(key));
+    this.pendingTiles.set(key, request);
+    return request;
   }
 
   viewport(query: URLSearchParams) {
@@ -43,11 +51,15 @@ export class HttpSatelliteEngine implements SatelliteEngine {
   }
 
   private async endpoint(refresh: boolean) {
-    if (refresh || this.address === undefined) {
+    if (this.addressRequest) return this.addressRequest;
+    if (!refresh && this.address !== undefined) return this.address;
+    this.addressRequest = (async () => {
       const reply = await this.client.text('/api/google-satellite');
       const value = reply.status === 200 ? (JSON.parse(reply.body) as { endpoint?: unknown }).endpoint : null;
       this.address = typeof value === 'string' && value.startsWith('/api/google-satellite/') ? value : null;
-    }
-    return this.address;
+      return this.address;
+    })();
+    try { return await this.addressRequest; }
+    finally { this.addressRequest = undefined; }
   }
 }

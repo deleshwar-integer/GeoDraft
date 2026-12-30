@@ -1,11 +1,53 @@
+import type { DraftTransaction } from '../../../../shared/draft/draft-transactions';
 import type { EditorDocument } from './types';
 
 export interface StoredDraft {
-  savedAt: string;
+  /** Null when the drawing holds no edits, because the last one put the engine's lines back. */
+  savedAt: string | null;
   doc: EditorDocument;
 }
 
-const key = (runId: string) => `geodraft:draft:${runId}`;
+/** Confirmed edits that an editing session in this browser has not got onto the server. */
+export interface UnsentEdits {
+  key: string;
+  runId: string;
+  transactions: DraftTransaction[];
+}
+
+const UNSENT = 'geodraft:unsent:';
+const unsentKey = (runId: string, session: string) => `${UNSENT}${runId}:${session}`;
+
+/** Keep a session's unsent edits until the server has them. Returns false when the browser refuses, for example when storage is full. */
+export function keepUnsent(runId: string, session: string, transactions: DraftTransaction[]): boolean {
+  try {
+    const key = unsentKey(runId, session);
+    if (transactions.length) localStorage.setItem(key, JSON.stringify(transactions));
+    else localStorage.removeItem(key);
+    return true;
+  } catch {
+    return !transactions.length;
+  }
+}
+
+/** The unsent edits of every session, whichever run they belong to. */
+export function readUnsent(): UnsentEdits[] {
+  try {
+    return Object.keys(localStorage).filter(key => key.startsWith(UNSENT)).flatMap(key => {
+      const transactions: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+      return Array.isArray(transactions) && transactions.length
+        ? [{ key, runId: key.slice(UNSENT.length).split(':')[0], transactions }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function forgetUnsent(key: string) {
+  localStorage.removeItem(key);
+}
+
+// Before drafts were saved on the server, the browser kept the whole edited drawing under this key.
+const wholeDraftKey = (runId: string) => `geodraft:draft:${runId}`;
 
 function isDraft(value: unknown): value is StoredDraft {
   const draft = value as StoredDraft | null;
@@ -14,29 +56,18 @@ function isDraft(value: unknown): value is StoredDraft {
     && Array.isArray(draft.doc.layers) && typeof draft.doc.lines === 'object';
 }
 
-/** The unexported edits this browser kept for a run, if any. */
-export function readDraft(runId: string): StoredDraft | null {
+export function readWholeDraft(runId: string): StoredDraft | null {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key(runId)) ?? 'null');
+    const value: unknown = JSON.parse(localStorage.getItem(wholeDraftKey(runId)) ?? 'null');
     return isDraft(value) ? value : null;
   } catch {
     return null;
   }
 }
 
-/** Keep the edits in this browser. Returns false when the browser refuses, for example when storage is full. */
-export function writeDraft(runId: string, doc: EditorDocument): boolean {
+export function clearWholeDraft(runId: string) {
   try {
-    localStorage.setItem(key(runId), JSON.stringify({ savedAt: new Date().toISOString(), doc }));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function clearDraft(runId: string) {
-  try {
-    localStorage.removeItem(key(runId));
+    localStorage.removeItem(wholeDraftKey(runId));
   } catch {
     // Storage can be unavailable. There is nothing to clear then.
   }

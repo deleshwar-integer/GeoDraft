@@ -58,17 +58,27 @@ class Job:
         with self.log.open("rb") as stream:
             stream.seek(max(0, self.log.stat().st_size - 16384))
             log = stream.read(16384).decode("utf-8", errors="replace")
+        parcel_events = []
+        for line in log.splitlines():
+            if line.startswith("Parcel event: "):
+                try:
+                    parcel_events.append(json.loads(line[len("Parcel event: "):]))
+                except ValueError:
+                    pass
         # The saved log retains diagnostics. Serve only user-facing progress.
         log = "\n".join(line for line in log.splitlines() if line.startswith((
             "[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]",
-            "Fetching directed street network", "Fetching disconnected area",
+            "Parcels:", "Fetching directed street network", "Fetching disconnected area",
             "Warning: No ", "Warning: The street network", "Warning: Street network unavailable",
         )))
         report_path = self.folder / "report.json"
         report = None
         if code is not None and report_path.is_file():
             report = public_report(json.loads(report_path.read_text(encoding="utf-8")))
+        if report and report.get("parcels", {}).get("events"):
+            parcel_events = report["parcels"]["events"]
         return {
+            "parcel_events": parcel_events[-200:],
             "status": "running" if code is None else ("success" if code == 0 else "failure"),
             "log": log,
             "report": report,

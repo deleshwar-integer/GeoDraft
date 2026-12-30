@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { featureLabel, featureStyle, isDefaultLayer, layerStyle } from './layer-catalog';
+import { featureLabel, featureStyle, isDefaultLayer, isVisibleLayer, layerStyle } from './layer-catalog';
 
 describe('layerStyle', () => {
   it('gives each engine layer the colour the old test page used', () => {
@@ -70,5 +70,24 @@ describe('featureLabel', () => {
 
   it('adds no label to the other layers', () => {
     expect(featureLabel('road_left_edges', { width_m: 5 })).toBeNull();
+  });
+});
+
+
+it('keeps original parcel comparison off by default and visually distinct', () => {
+  expect(isDefaultLayer('parcel_original.geojson')).toBe(false);
+  expect(isDefaultLayer('parcels.geojson')).toBe(true);
+  expect(layerStyle('parcel_original').color).not.toBe(layerStyle('parcels').color);
+  expect(layerStyle('parcel_original').dashArray).toBe('7 5');
+});
+
+describe('isVisibleLayer', () => {
+  it('lists only the DA, parcels, and the BOC, EOP and ROW edges with their measurements', () => {
+    for (const name of ['boundary.geojson', 'parcels.geojson', 'parcel_original.geojson', 'plat_boc_edges.geojson', 'plat_eoc_edges.geojson', 'plat_row_edges.geojson', 'plat_boc_centerlines.geojson', 'plat_width_dimensions.geojson']) {
+      expect(isVisibleLayer(name)).toBe(true);
+    }
+    for (const name of ['road_centerlines.geojson', 'roads.geojson', 'plat_field_points.geojson', 'drafting_points.geojson', 'road_nodes.geojson']) {
+      expect(isVisibleLayer(name)).toBe(false);
+    }
   });
 });

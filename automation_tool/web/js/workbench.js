@@ -1105,7 +1105,7 @@ async function loadCadExportLayers(id) {
       checkbox.type = "checkbox";
       checkbox.value = layer.id;
       checkbox.disabled = !layer.count;
-      checkbox.checked = Boolean(layer.count) && layer.id !== "plat_arc_endpoints";
+      checkbox.checked = Boolean(layer.count) && layer.default;
       label.append(checkbox, layer.count ? layer.label : layer.label + " (unavailable)");
       cadLayerOptions.append(label);
     }
@@ -1448,7 +1448,7 @@ get("form").addEventListener("submit", async event => {
     } else {
       const input = await projectInput();
       payload = {...input, source: overture ? "overture" : "osm",
-        network_type: get("network").value, engineering};
+        network_type: "all", engineering: {...engineering, parcels: {enabled: get("include-parcels").checked, mode: get("parcel-source").value, allow_regrid: get("parcel-regrid-fallback").checked}}};
       const selected = platLocation.value ? platLocations[Number(platLocation.value)] : null;
       if (selected) payload.plat_run = {run_id: platLocationRun, field_ids: selected.ids};
     }
@@ -1462,8 +1462,11 @@ get("form").addEventListener("submit", async event => {
       : "Running " + (overture ? "Overture" : "OpenStreetMap") + " extraction.";
     while (true) {
       const result = await request("/api/runs/" + id);
-      log.textContent = result.log;
-      log.hidden = !result.log;
+      const parcelLog = (result.parcel_events || []).map(event =>
+        (event.timestamp ? new Date(event.timestamp).toLocaleTimeString() + " " : "") +
+        (event.source ? event.source + ": " : "") + event.message).join("\n");
+      log.textContent = [result.log, parcelLog].filter(Boolean).join("\n");
+      log.hidden = !log.textContent;
       log.scrollTop = log.scrollHeight;
       if (result.status !== "running") {
         if (stationReview) {

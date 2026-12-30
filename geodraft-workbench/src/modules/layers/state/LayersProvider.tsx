@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import type { FeatureCollection } from 'geojson';
 import { useRun, type LayerEntry } from '../../run';
 import { getLayer } from '../api/layer-api';
-import { isDefaultLayer, layerKey } from '../lib/layer-catalog';
+import { isDefaultLayer, isVisibleLayer, layerKey } from '../lib/layer-catalog';
 
 export interface LayerState {
   entry: LayerEntry;
@@ -30,7 +30,7 @@ type Action =
 
 function defaultEntries(catalog: LayerEntry[]) {
   const hasBocCenterline = catalog.some(entry => layerKey(entry.name) === 'plat_boc_centerlines');
-  return new Set(catalog.filter(({ name }) => isDefaultLayer(name)
+  return new Set(catalog.filter(({ name }) => isDefaultLayer(name) && isVisibleLayer(name)
     && (!hasBocCenterline || layerKey(name) !== 'road_centerlines')).map(({ name }) => name));
 }
 

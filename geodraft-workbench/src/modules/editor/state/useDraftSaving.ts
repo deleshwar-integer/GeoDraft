@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
+import { ApiError } from '../../../shared/lib/http';
+import { readSavedDraft, saveTransactions } from '../api/draft-api';
+import { clearWholeDraft, forgetUnsent, keepUnsent } from '../lib/draft-storage';
+import type { EditorAction, EditorState } from './editor-reducer';
+import { openDraft } from './open-draft';
+
+/** Edits made in quick succession go out together. */
+const SAVE_DELAY_MS = 500;
+const LONGEST_RETRY_MS = 30_000;
+
+export interface DraftSaving {
+  status: 'opening' | 'saved' | 'unsaved' | 'saving' | 'conflict';
+  /** Why the last request failed. It is tried again by itself. */
+  problem: string | null;
+  /** False when this browser could not keep the unsent edits either, so leaving the page loses them. */
+  kept: boolean;
+  /** Edits from an earlier session are in this browser but fit on no drawing the server has. */
+  unusable: boolean;
+  saveNow(): void;
+  /** After a conflict: drop this window's unsent edits and show the saved drawing. */
+  takeSaved(): Promise<void>;
+  /** After a conflict: save this window's drawing over the saved one. */
+  keepMine(): Promise<void>;
+  /** Go back to the lines the engine extracted. */
+  revertToExtracted(): Promise<void>;
+}
+
+const retryDelay = (failures: number) => Math.min(LONGEST_RETRY_MS, 1000 * 2 ** (failures - 1));
+const newSession = () => Array.from(crypto.getRandomValues(new Uint32Array(2)), part => part.toString(36)).join('');
+const reason = (error: unknown) => error instanceof ApiError ? error.message : 'The server did not answer.';
+/** Leaflet marks the page while anything on the map is dragged. */
+const isDragging = () => document.body.classList.contains('leaflet-dragging');
+
+/**
+ * Opens the saved draft of a run and keeps it up to date. Only confirmed edits are sent, as small records of what
+ * changed, one request at a time and never during a drag. An edit counts as saved once the server acknowledges it.
+ */
+export function useDraftSaving(runId: string, state: EditorState, dispatch: Dispatch<EditorAction>): DraftSaving {
+  const { runId: openRun, session, pending } = state;
+  const [conflict, setConflict] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [failures, setFailures] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [urgent, setUrgent] = useState(false);
+  const [kept, setKept] = useState(true);
+  const [unusable, setUnusable] = useState(false);
+  const currentSession = useRef('');
+
+  useEffect(() => {
+    const opening = newSession();
+    currentSession.current = opening;
+    let retry: ReturnType<typeof setTimeout>;
+    dispatch({ type: 'begin', runId: null, draft: null });
+    setConflict(false);
+    setProblem(null);
+    setFailures(0);
+    setUnusable(false);
+
+    async function open(attempt: number) {
+      try {
+        const opened = await openDraft(runId, opening);
+        if (currentSession.current !== opening) return;
+        if (opened.takenOver.length && keepUnsent(runId, opening, opened.pending)) opened.takenOver.forEach(forgetUnsent);
+        dispatch({ type: 'begin', runId, session: opening, draft: opened.draft, pending: opened.pending });
+        setConflict(opened.conflict);
+        setUnusable(opened.unusable);
+        setProblem(null);
+      } catch (error) {
+        if (currentSession.current !== opening) return;
+        setProblem(reason(error));
+        retry = setTimeout(() => void open(attempt + 1), retryDelay(attempt));
+      }
+    }
+    if (runId) void open(1);
+    return () => {
+      currentSession.current = '';
+      clearTimeout(retry);
+    };
+  }, [runId, dispatch]);
+
+  useEffect(() => {
+    if (openRun) setKept(keepUnsent(openRun, session, pending));
+  }, [openRun, session, pending]);
+
+  const send = useCallback(async () => {
+    if (!openRun) return;
+    setSending(true);
+    setUrgent(false);
+    try {
+      const reply = await saveTransactions(openRun, pending);
+      dispatch({ type: 'acknowledge', runId: openRun, operationIds: reply.acknowledged });
+      if (!reply.conflict) clearWholeDraft(openRun);
+      if (currentSession.current !== session) return;
+      setConflict(reply.conflict);
+      setProblem(null);
+      setFailures(0);
+    } catch (error) {
+      if (currentSession.current !== session) return;
+      setProblem(reason(error));
+      setFailures(count => count + 1);
+    } finally {
+      setSending(false);
+    }
+  }, [openRun, session, pending, dispatch]);
+
+  useEffect(() => {
+    if (!openRun || !pending.length || conflict || sending) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = (delay: number) => {
+      timer = setTimeout(() => isDragging() ? wait(SAVE_DELAY_MS) : void send(), delay);
+    };
+    wait(urgent ? 0 : failures ? retryDelay(failures) : SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [openRun, pending, conflict, sending, failures, urgent, send]);
+
+  /** Run something the engineer asked for, and say why when it fails. */
+  const attempt = useCallback(async (task: (run: string) => Promise<void>) => {
+    if (!openRun) return;
+    try {
+      await task(openRun);
+      setProblem(null);
+    } catch (error) {
+      setProblem(reason(error));
+    }
+  }, [openRun]);
+
+  const saveNow = useCallback(() => setUrgent(true), []);
+
+  const takeSaved = useCallback(() => attempt(async run => {
+    const { document, savedAt } = await readSavedDraft(run);
+    if (currentSession.current !== session) return;
+    keepUnsent(run, session, []);
+    clearWholeDraft(run);
+    currentSession.current = newSession();
+    dispatch({ type: 'begin', runId: run, session: currentSession.current, draft: document && { doc: document, savedAt } });
+    setConflict(false);
+  }), [attempt, session, dispatch]);
+
+  const keepMine = useCallback(() => attempt(async run => {
+    const document = (await readSavedDraft(run)).document ?? (await readSavedDraft(run, 0)).document;
+    if (currentSession.current !== session || !document) return;
+    dispatch({ type: 'save-over', saved: document });
+    setConflict(false);
+  }), [attempt, session, dispatch]);
+
+  const revertToExtracted = useCallback(() => attempt(async run => {
+    const { document } = await readSavedDraft(run, 0);
+    if (currentSession.current === session && document) dispatch({ type: 'revert', extracted: document });
+  }), [attempt, session, dispatch]);
+
+  const status = !openRun ? 'opening' : conflict ? 'conflict' : sending ? 'saving' : pending.length ? 'unsaved' : 'saved';
+  return useMemo(() => ({ status, problem, kept, unusable, saveNow, takeSaved, keepMine, revertToExtracted }),
+    [status, problem, kept, unusable, saveNow, takeSaved, keepMine, revertToExtracted]);
+}
