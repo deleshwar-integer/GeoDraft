@@ -20,6 +20,7 @@ import { DraftingSession, type DraftingSettings, type SessionHost } from '../cor
 import type { SnapPoint } from '../core/snap/snap';
 import { loadPreferences, savePreferences, type Preferences } from '../lib/preferences';
 import { Keymap } from '../lib/shortcuts';
+import { COMPARE_TOOL } from '../lib/tool-names';
 import { Store } from '../lib/store';
 import { Checks } from './checks';
 import { CommandInput } from './command-input';
@@ -49,6 +50,8 @@ export interface ViewPort {
 
 type SavedPreferences = Omit<Preferences, 'settings' | 'memory'>;
 
+export type InspectorTab = 'properties' | 'layers' | 'checks' | 'references' | 'verify';
+
 export interface WorkspaceState {
   status: 'idle' | 'loading' | 'ready' | 'failed';
   problem: string | null;
@@ -58,6 +61,10 @@ export interface WorkspaceState {
   layer: string;
   /** Reference sources the engineer switched off. */
   hidden: ReadonlySet<string>;
+  /** Tools the administrator switched off. */
+  disabledTools: ReadonlySet<string>;
+  /** The open tab of the inspector. */
+  tab: InspectorTab;
   /** Grows whenever the drawing, the layers or the references change. */
   revision: number;
 }
@@ -77,6 +84,7 @@ export class DraftingWorkspace implements SessionHost {
   keymap: Keymap;
   view: ViewPort | null = null;
   private runId: string | null = null;
+  private previousTab: InspectorTab = 'properties';
   private current = new Drawing(NOWHERE);
   private referenceDrawing: Drawing | null = null;
   private frameOfDrawing: DrawingFrame | null = null;
@@ -91,7 +99,7 @@ export class DraftingWorkspace implements SessionHost {
 
   constructor(private readonly ports: WorkspacePorts, preferences = loadPreferences()) {
     const { settings, memory, ...rest } = preferences;
-    this.store = new Store<WorkspaceState>({ status: 'idle', problem: null, run: null, preferences: rest, layer: DRAWN_LAYER, hidden: new Set(), revision: 0 });
+    this.store = new Store<WorkspaceState>({ status: 'idle', problem: null, run: null, preferences: rest, layer: DRAWN_LAYER, hidden: new Set(), disabledTools: new Set(), tab: 'properties', revision: 0 });
     this.registry = new CommandRegistry(COMMANDS, rest.aliases);
     this.keymap = new Keymap(rest.keys);
     this.session = new DraftingSession(this, this.registry, memory);
@@ -231,6 +239,17 @@ export class DraftingWorkspace implements SessionHost {
   save = () => this.ports.save();
   zoom = (target: ZoomTarget) => this.view?.zoom(target);
   regenerate = () => this.view?.regenerate();
+  showTab = (tab: InspectorTab) => {
+    const { tab: current } = this.store.get();
+    if (current !== 'layers') this.previousTab = current;
+    this.store.set({ tab });
+  };
+  /** Open the list of layers, or go back to the tab that was open before it. */
+  toggleLayers = () => {
+    const open = this.store.get().tab !== 'layers';
+    this.showTab(open ? 'layers' : this.previousTab);
+    return open;
+  };
   analyze = (ids: readonly string[]) => void this.checks.run(ids.length ? { ids } : 'view');
 
   // ---- Settings ----------------------------------------------------------------------------------------------------
@@ -243,13 +262,26 @@ export class DraftingWorkspace implements SessionHost {
   prefer(changes: Partial<SavedPreferences>) {
     const preferences = { ...this.store.get().preferences, ...changes };
     this.store.set({ preferences });
-    if (changes.aliases) {
-      this.registry = new CommandRegistry(COMMANDS, changes.aliases);
-      this.session.useRegistry(this.registry);
-    }
+    if (changes.aliases) this.renewRegistry();
     if (changes.keys) this.keymap = new Keymap(changes.keys);
     this.keepPreferences();
   }
+
+  /** Take over which tools the administrator switched off. A command that is already running may finish. */
+  restrict(disabledTools: ReadonlySet<string>) {
+    this.store.set({ disabledTools });
+    this.renewRegistry();
+  }
+
+  private renewRegistry() {
+    const { preferences, disabledTools } = this.store.get();
+    this.registry = new CommandRegistry(COMMANDS, preferences.aliases, disabledTools);
+    this.session.useRegistry(this.registry);
+  }
+
+  allows = (tool: string) => !this.store.get().disabledTools.has(tool);
+  /** Whether the extracted lines are drawn under the edited ones. */
+  get comparing() { return this.store.get().preferences.compare && this.allows(COMPARE_TOOL); }
 
   private keepPreferences() {
     savePreferences({ ...this.store.get().preferences, settings: this.session.settings, memory: this.session.state.memory });

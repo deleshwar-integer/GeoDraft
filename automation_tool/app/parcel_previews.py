@@ -48,8 +48,9 @@ class PreviewJobs:
             boundary = query_boundary(data.get("boundary"), data.get("base_point"), data.get("radius_m", 500))
             frame, report = collect_parcels(boundary, data.get("parcels", {"enabled": True, "mode": "public"}),
                                            progress=lambda event: self._event(key, event))
-            from engine.sources.parcels.display import parcel_lines
-            frame = parcel_lines(frame, boundary)
+            from engine.sources.parcels.display import preview_parcel_lines
+            frame, alignment = preview_parcel_lines(frame, boundary, data)
+            report["row_frontage_cleanup"] = alignment
             report["displayed_boundary_count"] = len(frame)
             result = {"geojson": json.loads(frame.to_json(drop_id=True, na="null")), "report": report}
             with self.lock:

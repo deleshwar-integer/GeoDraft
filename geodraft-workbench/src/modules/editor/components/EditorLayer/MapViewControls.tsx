@@ -19,10 +19,12 @@ export function MapViewControls({ active }: { active: boolean }) {
       L.DomEvent.disableScrollPropagation(host);
     }
     map.zoomControl?.remove();
+    // The number follows the zoom as it starts (zoomanim carries the target), not after every zoomend handler has run.
     const changed = () => setMapZoom(map.getZoom());
-    map.on('zoomend', changed);
+    const starting = (event: L.ZoomAnimEvent) => setMapZoom(event.zoom);
+    map.on('zoom zoomend', changed).on('zoomanim', starting);
     return () => {
-      map.off('zoomend', changed);
+      map.off('zoom zoomend', changed).off('zoomanim', starting);
       if (host) L.DomEvent.off(host);
       map.zoomControl?.addTo(map);
     };
@@ -35,16 +37,16 @@ export function MapViewControls({ active }: { active: boolean }) {
       { padding: [50, 50], maxZoom: 24, animate: false });
   }
   return <div ref={controls} role="group" aria-label="Map editing view"
-    className="absolute left-3 top-3 z-[1000] flex items-center gap-0.5 rounded-lg border border-edge bg-panel p-1 shadow-lg"
+    className="absolute left-3 top-3 z-[1000] flex items-center gap-0.5 rounded-md border border-edge bg-panel p-0.5 shadow-lg"
     onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
     onClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-    <Button size="sm" variant="ghost" className="size-7 min-w-0 rounded-md p-0" title="Zoom out" aria-label="Zoom out" disabled={mapZoom !== null && mapZoom <= map.getMinZoom()}
-      onClick={() => zoom(-1)}><Minus size={14} aria-hidden /></Button>
-    <span className="min-w-6 text-center text-xs tabular-nums text-muted" aria-live="polite" aria-label={`Zoom level ${mapZoom ?? 'unknown'}`} title="Zoom level">{mapZoom ?? '?'}</span>
-    <Button size="sm" variant="ghost" className="size-7 min-w-0 rounded-md p-0" title="Zoom in" aria-label="Zoom in" disabled={(mapZoom ?? 0) >= 24}
-      onClick={() => zoom(1)}><Plus size={14} aria-hidden /></Button>
-    <span className="mx-0.5 h-4 w-px bg-edge" aria-hidden />
-    <Button size="sm" variant="ghost" className="size-7 min-w-0 rounded-md p-0" title="Focus selected" aria-label="Focus selected" disabled={!active || !touchedLineIds(selection).length}
-      onClick={focus}><Scan size={14} aria-hidden /></Button>
+    <Button size="sm" variant="ghost" className="size-5 min-w-0 rounded-sm p-0" title="Zoom out" aria-label="Zoom out" disabled={mapZoom !== null && mapZoom <= map.getMinZoom()}
+      onClick={() => zoom(-1)}><Minus size={10} aria-hidden /></Button>
+    <span className="min-w-4 text-center text-[10px] tabular-nums text-muted" aria-live="polite" aria-label={`Zoom level ${mapZoom ?? 'unknown'}`} title="Zoom level">{mapZoom ?? '?'}</span>
+    <Button size="sm" variant="ghost" className="size-5 min-w-0 rounded-sm p-0" title="Zoom in" aria-label="Zoom in" disabled={(mapZoom ?? 0) >= 24}
+      onClick={() => zoom(1)}><Plus size={10} aria-hidden /></Button>
+    <span className="mx-0.5 h-3 w-px bg-edge" aria-hidden />
+    <Button size="sm" variant="ghost" className="size-5 min-w-0 rounded-sm p-0" title="Focus selected" aria-label="Focus selected" disabled={!active || !touchedLineIds(selection).length}
+      onClick={focus}><Scan size={10} aria-hidden /></Button>
   </div>;
 }

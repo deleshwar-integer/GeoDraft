@@ -1,3 +1,4 @@
+import { inlineNames, LINE_NAMES } from '../../layers/lib/inline-line-names';
 import { closestCutPoint } from '../lib/closest-line-point';
 import { useEffect, useRef, type RefObject } from 'react';
 import L from 'leaflet';
@@ -19,16 +20,24 @@ const SELECTED_COLOR = '#ff00d4';
 interface LineEntry extends CommittedLine {
   line: EditorLine;
   selected: boolean;
+  /** The zoom its style was worked out at. Only ROW, BOC and EOP lines change style with zoom (their name gaps). */
+  styledZoom: number;
 }
+
+/** How far past the screen a named line still gets its gaps refreshed, as a fraction of the screen. */
+const VIEW_PAD = 0.25;
 
 /** Where drags draw themselves. Empty until the map is ready. */
 export type DragPreviewRef = RefObject<DragPreview | null>;
 
-function lineStyle(line: EditorLine, selected: boolean): L.PolylineOptions {
+function lineStyle(line: EditorLine, selected: boolean, map: L.Map): L.PolylineOptions {
   const style = featureStyle(line.layer, line.properties);
+  const pattern = LINE_NAMES[line.layer] && map.getZoom() >= 16 ? inlineNames(line.points.map(([lon, lat]) => {
+    const p = map.latLngToLayerPoint([lat, lon]); return [p.x, p.y] as const;
+  })).dashArray : undefined;
   return selected
     ? { color: SELECTED_COLOR, weight: 1.5, opacity: 1, dashArray: '' }
-    : { color: style.color, weight: 1.5, opacity: 0.95, dashArray: style.dashArray ?? '' };
+    : { color: style.color, weight: 1.5, opacity: 0.95, noClip: !!LINE_NAMES[line.layer], smoothFactor: LINE_NAMES[line.layer] ? 0 : 1, dashArray: pattern ?? style.dashArray ?? '' };
 }
 
 /** Draws the editable lines on the map and lets the select tool pick and cut them. Returns the preview drags draw on. */
@@ -40,6 +49,23 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
   const entries = useRef(new Map<string, LineEntry>());
   const group = useRef<L.LayerGroup | null>(null);
   const renderer = useRef<L.Canvas | null>(null);
+  useEffect(() => {
+    // Once per frame after the view settles, and only for named lines on or near the screen. A line off screen
+    // keeps its old gaps until it is scrolled into view, so zooming costs what is visible, not the whole DA.
+    let frame = 0;
+    const refresh = () => {
+      frame = 0;
+      const zoom = map.getZoom(), view = map.getBounds().pad(VIEW_PAD);
+      for (const entry of entries.current.values()) {
+        if (!LINE_NAMES[entry.line.layer] || entry.styledZoom === zoom || !view.intersects(entry.polyline.getBounds())) continue;
+        entry.polyline.setStyle(lineStyle(entry.line, entry.selected, map));
+        entry.styledZoom = zoom;
+      }
+    };
+    const schedule = () => { frame ||= requestAnimationFrame(refresh); };
+    map.on('zoomend moveend', schedule);
+    return () => { cancelAnimationFrame(frame); map.off('zoomend moveend', schedule); };
+  }, [map]);
   const preview = useRef<DragPreview | null>(null);
 
   useEffect(() => {
@@ -95,7 +121,7 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
       const selected = touched.has(id) || cutStart?.lineId === id;
       let entry = entries.current.get(id);
       if (!entry) {
-        const polyline = L.polyline(toLatLngs(line.points), { ...lineStyle(line, selected), renderer: renderer.current ?? undefined });
+        const polyline = L.polyline(toLatLngs(line.points), { ...lineStyle(line, selected, map), renderer: renderer.current ?? undefined });
         polyline.on('click', (event: L.LeafletMouseEvent) => {
           const current = latest.current;
           if(activeRef.current&&current.tool==='trace-edge'&&!current.edgeTrace){
@@ -145,16 +171,19 @@ export function useEditableLines(visible: ReadonlySet<string>, active: boolean):
           dispatch({type:'add-local-control',id,point:[event.latlng.lng,event.latlng.lat]});
         });
         target.addLayer(polyline);
-        entry = { line, polyline, selected };
+        entry = { line, polyline, selected, styledZoom: map.getZoom() };
         entries.current.set(id, entry);
       } else {
-        if (entry.line !== line) {
+        const reshaped = entry.line !== line;
+        if (reshaped) {
           entry.polyline.setLatLngs(toLatLngs(line.points));
           entry.line = line;
         }
-        if (entry.selected !== selected) {
-          entry.polyline.setStyle(lineStyle(line, selected));
+        // A reshaped named line needs new name gaps at once, not at the next zoom.
+        if (entry.selected !== selected || (reshaped && LINE_NAMES[line.layer])) {
+          entry.polyline.setStyle(lineStyle(line, selected, map));
           entry.selected = selected;
+          entry.styledZoom = map.getZoom();
         }
       }
       if (selected) entry.polyline.bringToFront();

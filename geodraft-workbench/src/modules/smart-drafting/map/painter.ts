@@ -9,6 +9,7 @@ import { pathNodes } from '../core/geometry/path';
 import { angleOf, dist, sub, type Vec } from '../core/geometry/vec';
 import type { CursorState } from '../core/session';
 import type { DraftingWorkspace } from '../state/workspace';
+import { paintSnapGrid } from './cad-base';
 import { drawSnapMarker } from './glyphs';
 import type { MapView, Pixel } from './view';
 
@@ -17,14 +18,13 @@ type Brush = CanvasRenderingContext2D;
 /** Colours on the map. Each has a white edge under it, so it can be seen on imagery and on the street map. */
 export const COLOURS = {
   selected: '#1d4ed8', grip: '#1d4ed8', hotGrip: '#dc2626', hover: '#0ea5e9', new: '#15803d', old: '#b91c1c', guide: '#7c3aed', snap: '#c2410c', locked: '#b45309',
-  original: '#475569', crosshair: '#111827', grid: 'rgba(71, 85, 105, 0.35)', reference: '#0f766e', window: '#1d4ed8', crossing: '#15803d',
+  original: '#475569', crosshair: '#111827', grid: 'rgba(100, 116, 139, 0.5)', reference: '#0f766e', window: '#1d4ed8', crossing: '#15803d',
   severity: { high: '#b91c1c', medium: '#c2410c', low: '#475569' },
 } as const;
 const STYLES: Record<PreviewStyle, { color: string; width: number; dash?: number[] }> = {
   new: { color: COLOURS.new, width: 2.5 }, old: { color: COLOURS.old, width: 1.5, dash: [5, 5] }, guide: { color: COLOURS.guide, width: 1.25, dash: [4, 4] }, highlight: { color: COLOURS.selected, width: 3 },
 };
 const FONT = '600 11px "Instrument Sans", system-ui, sans-serif';
-const MAX_GRID_LINES = 400;
 const MAX_MARKS = 1500;
 /** From how close computed checkpoints and the names of points are drawn, in metres per pixel. Further out they would cover the map. */
 const CHECKPOINTS_FROM = 0.12, POINT_NAMES_FROM = 0.06;
@@ -87,26 +87,14 @@ function drawLock(brush: Brush, [x, y]: Pixel) {
   brush.strokeRect(x - 6, y - 6, 12, 12);
 }
 
-function drawGrid(brush: Brush, view: MapView, spacing: number, pixel: number) {
-  const { minX, minY, maxX, maxY } = view.area();
-  let step = spacing;
-  // Far out, only every tenth line is drawn, so the grid never covers the map.
-  while (step / pixel < 8) step *= 10;
-  if ((maxX - minX) / step > MAX_GRID_LINES || (maxY - minY) / step > MAX_GRID_LINES) return;
-  brush.strokeStyle = COLOURS.grid;
-  brush.lineWidth = 0.75;
-  brush.beginPath();
-  const line = (a: Vec, b: Vec) => { const [p, q] = [view.toPixel(a), view.toPixel(b)]; brush.moveTo(...p); brush.lineTo(...q); };
-  for (let x = Math.ceil(minX / step) * step; x <= maxX; x += step) line([x, minY], [x, maxY]);
-  for (let y = Math.ceil(minY / step) * step; y <= maxY; y += step) line([minX, y], [maxX, y]);
-  brush.stroke();
-}
-
 /** What only changes with the drawing, the selection or the view: grid, outlines, references, findings, selection and grips. */
 export function paintScene(brush: Brush, view: MapView, workspace: DraftingWorkspace) {
   const { session, checks } = workspace, { settings } = session, drawing = workspace.drawing(), area = view.area(), [width, height] = view.size();
   const pixel = view.pixelSize([width / 2, height / 2]), trace = (points: readonly LngLat[]) => points.map(point => view.fromLngLat(point));
-  if (settings.grid) drawGrid(brush, view, settings.gridSpacingM, pixel);
+  if (settings.grid) {
+    brush.fillStyle = COLOURS.grid;
+    paintSnapGrid(brush, view, workspace, settings.gridSpacingM, pixel);
+  }
 
   for (const entity of workspace.references()?.entitiesIn(area) ?? []) {
     if (entity.layer.startsWith('reference:') && workspace.layerVisible(entity.layer)) polyline(brush, trace(entity.source.points), COLOURS.reference, 1.25, [2, 4]);
@@ -122,7 +110,7 @@ export function paintScene(brush: Brush, view: MapView, workspace: DraftingWorks
     if (pixel < POINT_NAMES_FROM) label(brush, text, [x + 8, y]);
   }
 
-  if (workspace.store.get().preferences.compare) {
+  if (workspace.comparing) {
     for (const original of workspace.original().values()) {
       if (!workspace.layerVisible(original.layer)) continue;
       const now = drawing.get(original.id)?.source;
@@ -131,15 +119,16 @@ export function paintScene(brush: Brush, view: MapView, workspace: DraftingWorks
     }
   }
 
+  // Without a command the road editing tools show the selection and its handles.
   const { selection } = session.getState();
-  for (const id of selection.ids) {
+  for (const id of session.busy ? selection.ids : []) {
     const entity = drawing.get(id);
     if (!entity) continue;
     polyline(brush, view.trace(entity.path, pixel), COLOURS.selected, 2.5);
     const nodes = pathNodes(entity.path);
     for (const index of lockedNodes(entity)) drawLock(brush, view.toPixel(nodes[index].p));
   }
-  for (const { target, p, selected } of session.getState().prompt ? [] : session.grips(pixel)) {
+  for (const { target, p, selected } of session.getState().prompt || !session.busy ? [] : session.grips(pixel)) {
     if (p[0] < area.minX || p[0] > area.maxX || p[1] < area.minY || p[1] > area.maxY) continue;
     const at = view.toPixel(p);
     if (target.kind === 'vertex') square(brush, at, 4, selected ? COLOURS.hotGrip : COLOURS.grip); else square(brush, at, 2.5, COLOURS.hover);
@@ -207,7 +196,7 @@ export function paintCursor(brush: Brush, view: MapView, workspace: DraftingWork
   if (preview) drawPreview(brush, view, cursor?.pixel ?? view.pixelSize([width / 2, height / 2]), preview);
   if (!cursor) return;
   const { pixel, snap, at, pick, grip, acquired, angle } = cursor, place = view.toPixel(at.p), [x, y] = place;
-  if (pick && !snap && !window) polyline(brush, view.trace(pick.entity.path, pixel), COLOURS.hover, 2);
+  if (pick && !snap && !window && session.busy) polyline(brush, view.trace(pick.entity.path, pixel), COLOURS.hover, 2);
 
   if (window) {
     const corner = view.toPixel(window), opposite = view.toPixel(cursor.raw), crossing = cursor.raw[0] < window[0], color = crossing ? COLOURS.crossing : COLOURS.window;
@@ -234,7 +223,7 @@ export function paintCursor(brush: Brush, view: MapView, workspace: DraftingWork
   for (const [a, b] of snap?.guides ?? []) polyline(brush, [view.toPixel(a), view.toPixel(b)], COLOURS.guide, 1, [4, 4]);
   if (prompt?.base && angle !== null) polyline(brush, [view.toPixel(prompt.base), place], COLOURS.guide, 1, [2, 4]);
 
-  if (!window) {
+  if (!window && session.busy) {
     brush.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     const gap = 6;
     for (const [color, weight] of [['rgba(255, 255, 255, 0.75)', 3], [COLOURS.crosshair, 1]] as const) {
@@ -247,7 +236,7 @@ export function paintCursor(brush: Brush, view: MapView, workspace: DraftingWork
       brush.stroke();
     }
   }
-  if (grip) {
+  if (grip && session.busy) {
     const target = session.grips(pixel).find(item => item.target.id === grip.id && item.target.kind === grip.kind && item.target.index === grip.index);
     if (target) square(brush, view.toPixel(target.p), 5, COLOURS.hotGrip);
   }

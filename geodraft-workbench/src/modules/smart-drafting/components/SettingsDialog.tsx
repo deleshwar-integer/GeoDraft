@@ -77,14 +77,14 @@ function LimitSettings() {
 }
 
 function AliasSettings() {
-  const { workspace, preferences } = useWorkspace(), [alias, setAlias] = useState(''), [command, setCommand] = useState('LINE'), { aliases } = preferences;
+  const { workspace, preferences } = useWorkspace(), [alias, setAlias] = useState(''), [command, setCommand] = useState(() => COMMANDS.find(item => workspace.allows(item.name))!.name), { aliases } = preferences;
   const add = () => { workspace.prefer({ aliases: { ...aliases, [alias.trim().toUpperCase()]: command } }); setAlias(''); };
   const remove = (name: string) => workspace.prefer({ aliases: Object.fromEntries(Object.entries(aliases).filter(([other]) => other !== name)) });
   return <div className="grid gap-3">
     <p className="text-xs text-surface-500">An alias may take over a built-in one, but never the name of a command. Capital and small letters are the same.</p>
     <div className="flex gap-2">
       <TextInput className="h-8 w-28 text-xs uppercase" value={alias} aria-label="New alias" placeholder="Alias" maxLength={12} onChange={event => setAlias(event.target.value)} />
-      <SelectField size="sm" className="flex-1" aria-label="Command" value={command} onValueChange={setCommand}>{COMMANDS.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</SelectField>
+      <SelectField size="sm" className="flex-1" aria-label="Command" value={command} onValueChange={setCommand}>{COMMANDS.filter(item => workspace.allows(item.name)).map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</SelectField>
       <Button size="sm" disabled={!alias.trim()} onClick={add}>Add</Button>
     </div>
     {workspace.registry.conflicts.map(text => <Notice key={text} tone="warn">{text}</Notice>)}
@@ -121,7 +121,7 @@ function ShortcutSettings() {
     {UNAVAILABLE.map(({ key, reason }) => <p key={key} className="text-xs"><strong>{key}</strong> <span className="text-surface-500">{reason}</span></p>)}
     <SectionLabel>Mouse</SectionLabel>
     <p className="text-xs text-surface-600">
-      Wheel: zoom. Middle button: pan. Click: select or pick a point. Drag left to right: select what is inside. Drag right to left: also what it touches. Right button: confirm. Shift and right button: snap menu.
+      Wheel: zoom. While no command runs, the road editing tools have the mouse, as on the Edit step: click to select, drag to pan. While a command runs: click to pick, drag left to right to select what is inside, right to left also what it touches, middle button to pan, right button to confirm, Shift and right button for the snap menu.
     </p>
   </div>;
 }
@@ -130,7 +130,7 @@ function CommandReference() {
   const { workspace } = useWorkspace();
   return <table className="w-full text-xs">
     <thead className="text-left text-surface-500"><tr>{['Command', 'Alias', 'What it does', 'It asks for'].map(name => <th key={name} className="py-1 font-medium">{name}</th>)}</tr></thead>
-    <tbody>{COMMANDS.map(item => <tr key={item.name} className="border-t border-surface-100 align-top">
+    <tbody>{COMMANDS.filter(item => workspace.allows(item.name)).map(item => <tr key={item.name} className="border-t border-surface-100 align-top">
       <td className="py-1 pr-2 font-mono font-semibold">{item.name}</td><td className="pr-2 font-mono">{workspace.registry.aliasesOf(item).join(', ')}</td>
       <td className="pr-2">{item.summary}</td><td className="text-surface-500">{item.inputs}</td>
     </tr>)}</tbody>

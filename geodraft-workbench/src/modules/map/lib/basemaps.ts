@@ -1,9 +1,10 @@
-export type BasemapId = 'street' | 'satellite' | 'google';
+export type BasemapId = 'cad' | 'street' | 'satellite' | 'google';
 
 export interface Basemap {
   id: BasemapId;
   label: string;
-  url: string;
+  /** Null for no pictures: only the drawing area with its X and Y grid. */
+  url: string | null;
   attribution: string;
   maxZoom: number;
   maxNativeZoom: number;
@@ -14,6 +15,7 @@ export interface Basemap {
  * The default is Esri World Imagery; check its terms before production use.
  */
 export const BASEMAPS: Record<BasemapId, Basemap> = {
+  cad: { id: 'cad', label: 'XY grid', url: null, attribution: '', maxZoom: 24, maxNativeZoom: 24 },
   street: {
     id: 'street',
     label: 'Street',

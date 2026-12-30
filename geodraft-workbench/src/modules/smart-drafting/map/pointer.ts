@@ -22,6 +22,8 @@ interface PointerOptions {
 export function attachPointer(container: HTMLElement, { view, workspace, onSnapMenu, onPress }: PointerOptions): () => void {
   const { session } = workspace;
   let press: { at: Pixel; dragging: 'window' | 'grip' | null } | null = null;
+  /** The button was released and the click that follows has not come yet. */
+  let clickFollows = false;
   let frame = 0, latest: Pixel | null = null, dwell: ReturnType<typeof setTimeout> | undefined;
 
   const pixelOf = (event: MouseEvent): Pixel => { const { x, y } = view.map.mouseEventToContainerPoint(event); return [x, y]; };
@@ -76,6 +78,7 @@ export function attachPointer(container: HTMLElement, { view, workspace, onSnapM
     event.stopPropagation();
     const { dragging } = press, at = pixelOf(event), p = view.toWork(at), size = view.pixelSize(at);
     press = null;
+    clickFollows = true;
     latest = at;
     hover();
     if (dragging === 'window') session.closeWindow(p, event.shiftKey);
@@ -90,7 +93,7 @@ export function attachPointer(container: HTMLElement, { view, workspace, onSnapM
     else if (session.busy) workspace.input.submit();
   };
 
-  const swallow = (event: Event) => { if (!onControl(event)) event.stopPropagation(); };
+  const swallow = (event: Event) => { clickFollows = false; if (!onControl(event)) event.stopPropagation(); };
   // After zooming or panning another place is under the pointer, although it did not move.
   const onMapMove = () => { if (latest) frame ||= requestAnimationFrame(hover); };
   const onLeave = () => {
@@ -110,15 +113,39 @@ export function attachPointer(container: HTMLElement, { view, workspace, onSnapM
   // A drag may end outside the map.
   window.addEventListener('mouseup', onUp, true);
   return () => {
+    // The press that ended the last command is still to be followed by its click, which must not reach the map either.
+    if (clickFollows) setTimeout(() => container.removeEventListener('click', swallow, true));
     onLeave();
     view.map.off('move zoomend', onMapMove);
     container.removeEventListener('mousemove', onMove, true);
     container.removeEventListener('mousedown', onDown, true);
     container.removeEventListener('contextmenu', onContext, true);
-    container.removeEventListener('click', swallow, true);
+    if (!clickFollows) container.removeEventListener('click', swallow, true);
     container.removeEventListener('dblclick', swallow, true);
     container.removeEventListener('mouseleave', onLeave);
     window.removeEventListener('mouseup', onUp, true);
     session.leave();
+  };
+}
+
+/** Only follow the mouse, for the coordinates. The road editing tools have the clicks. */
+export function watchPointer(container: HTMLElement, { view, workspace: { session } }: Pick<PointerOptions, 'view' | 'workspace'>): () => void {
+  let frame = 0, latest: Pixel | null = null;
+  const onMove = (event: MouseEvent) => {
+    const { x, y } = view.map.mouseEventToContainerPoint(event);
+    latest = [x, y];
+    frame ||= requestAnimationFrame(() => { frame = 0; if (latest) session.hover(view.toWork(latest), view.pixelSize(latest)); });
+  };
+  const onLeave = () => { cancelAnimationFrame(frame); frame = 0; latest = null; session.leave(); };
+  // The road editing tools ignore keys while a text field has the focus, so a press on the map takes it out of the command line.
+  const onDown = () => { if (document.activeElement instanceof HTMLElement && keyOwner(document.activeElement) === 'command-line') document.activeElement.blur(); };
+  container.addEventListener('mousemove', onMove, true);
+  container.addEventListener('mousedown', onDown, true);
+  container.addEventListener('mouseleave', onLeave);
+  return () => {
+    onLeave();
+    container.removeEventListener('mousemove', onMove, true);
+    container.removeEventListener('mousedown', onDown, true);
+    container.removeEventListener('mouseleave', onLeave);
   };
 }

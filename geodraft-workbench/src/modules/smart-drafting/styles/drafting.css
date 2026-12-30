@@ -9,3 +9,38 @@
 .leaflet-container.drafting-active .leaflet-control * {
   cursor: pointer;
 }
+
+/* The command line and the status lie on the lower edge of the map. What the map itself shows there moves up by this much. */
+.drafting-map { --map-inset-bottom: 32px; }
+.drafting-map .leaflet-bottom { bottom: var(--map-inset-bottom); }
+
+/* On a narrow map they lie one above the other. */
+.drafting-frame { container-type: inline-size; }
+@container (max-width: 46rem) {
+  .drafting-map { --map-inset-bottom: 74px; }
+  .drafting-foot { flex-direction: column; align-items: stretch; gap: 2px; }
+}
+
+/* See-through, so the drawing stays visible behind the text. */
+.drafting-glass {
+  background: color-mix(in srgb, var(--color-surface-0) 82%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+/* A message is read once and then gets out of the way. */
+.drafting-message { animation: drafting-message-in 0.15s ease-out; }
+@keyframes drafting-message-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .drafting-message { animation: none; } }
+
+/* The drawing area under the basemap. Its lines and values are drawn in the text colour, at different strengths. */
+.cad-base {
+  background: light-dark(#fff, #212830);
+  color: light-dark(#1f2937, #e2e8f0);
+}
+
+/* The line colours are chosen for a light map. On the dark drawing area they are brighter, or BOC and ROW would sink into the grid. */
+:root[data-theme="dark"] .cad-view :is(.leaflet-gd-draft-lines-pane, .leaflet-gd-drag-preview-pane, .inline-survey-name) { filter: brightness(1.6); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cad-view :is(.leaflet-gd-draft-lines-pane, .leaflet-gd-drag-preview-pane, .inline-survey-name) { filter: brightness(1.6); }
+}

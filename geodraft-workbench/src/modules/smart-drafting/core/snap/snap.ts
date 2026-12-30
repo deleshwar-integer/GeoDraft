@@ -223,8 +223,8 @@ export interface CursorAids {
   ortho: boolean;
   /** Step in radians, or null when polar tracking is off. */
   polarStep: number | null;
-  /** Grid spacing in metres, or null when grid snap is off. `origin` is a grid crossing. */
-  grid: { spacing: number; origin: Vec } | null;
+  /** Grid spacing in metres, or null when grid snap is off. `origin` is a grid crossing, and `nearest` finds one where the crossings are not simply steps from there. */
+  grid: { spacing: number; origin: Vec; nearest?(p: Vec): Vec | null } | null;
 }
 
 export interface AidedCursor {
@@ -248,8 +248,8 @@ export function aidCursor(cursor: Vec, base: Vec | undefined, pixel: number, aid
     }
   }
   if (!aids.grid) return { p: cursor, angle: null };
-  const { spacing, origin } = aids.grid;
-  return { angle: null, p: [0, 1].map(i => origin[i] + Math.round((cursor[i] - origin[i]) / spacing) * spacing) as Vec };
+  const { spacing, origin, nearest } = aids.grid;
+  return { angle: null, p: nearest?.(cursor) ?? [0, 1].map(i => origin[i] + Math.round((cursor[i] - origin[i]) / spacing) * spacing) as Vec };
 }
 
 /** With grid snap on as well, the distance along the locked direction goes in whole steps. */

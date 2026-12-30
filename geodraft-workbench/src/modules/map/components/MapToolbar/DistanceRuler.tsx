@@ -146,7 +146,7 @@ export function DistanceRuler({ onClose, roadPaths, embedded = false, onMeasurem
   const readDistance = (value: number) => `${formatDistance.format(value)} m / ${formatDistance.format(value / METRES_PER_FOOT)} ft`;
   return <div role="group" aria-label="Distance ruler"
     className={embedded ? "geodraft-map-toolbar grid gap-2 border-b border-edge bg-panel p-2"
-      : "geodraft-map-toolbar absolute right-3 top-16 z-[1000] grid max-w-[calc(100%-64px)] gap-2 rounded-xl border border-edge bg-panel p-2 shadow-lg"}>
+      : "geodraft-map-toolbar absolute right-3 top-12 z-[1000] grid max-w-[calc(100%-64px)] gap-2 rounded-xl border border-edge bg-panel p-2 shadow-lg"}>
     <p role="status" className="px-1 text-xs font-semibold">
       {choosingReference ? (reference.length ? 'Click the second point along the road' : 'Click the first point along the road')
         : end ? readDistance(distance) : start ? 'Move the cursor, then place the second point' : 'Click the first measurement point'}

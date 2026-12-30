@@ -67,6 +67,20 @@
   --radius-xl: 12px;
 }
 
+/* The cards that drop from the buttons on the map cover the map, so they are smaller still: 0.65x boxes and gaps. The type
+   stops at 10px, because it has to stay readable. */
+.map-card-compact {
+  --spacing: 0.1625rem;
+  --text-2xs: 0.5625rem;
+  --text-xs: 0.625rem;
+  --text-label: 0.625rem;
+  --text-sm: 0.6875rem;
+  --text-base: 0.75rem;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+}
+
 /* GeoDraft's workbench surfaces and controls. */
 .geodraft-shell {
   --workbench-fast: 150ms;
@@ -110,7 +124,7 @@
   border: 1px solid var(--color-edge);
   border-radius: var(--radius-xl);
   background: var(--color-surface-100);
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 1.5);
 }
 
 .geodraft-shell button {
@@ -129,7 +143,12 @@
   .geodraft-map-toolbar label { min-height: 44px; }
 }
 
+/* The credit is seen for a moment after the app has loaded, then fades (AppFooter removes it). */
+.app-footer { animation: footer-leave 3s forwards; }
+@keyframes footer-leave { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .app-footer { animation: none; }
   .geodraft-shell { --workbench-fast: 0ms; }
   .geodraft-shell :is(.sidenav-pill, .sidenav-marker, .sidenav-seg__thumb) {
     transition: none;

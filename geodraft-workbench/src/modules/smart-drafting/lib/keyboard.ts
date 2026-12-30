@@ -1,6 +1,7 @@
 import type { DraftingSettings } from '../core/session';
 import type { DraftingWorkspace } from '../state/workspace';
 import type { ShortcutAction } from './shortcuts';
+import { COMPARE_TOOL } from './tool-names';
 
 /** Marks the command line's input box, the one text field whose keys belong to the workbench. */
 export const COMMAND_INPUT = 'data-drafting-command';
@@ -37,7 +38,10 @@ export function runShortcut(workspace: DraftingWorkspace, action: ShortcutAction
   switch (action) {
     case 'history': workspace.prefer({ history: !preferences.history, commandLine: true }); return true;
     case 'commandLine': workspace.prefer({ commandLine: !preferences.commandLine }); return true;
-    case 'compare': workspace.prefer({ compare: !preferences.compare }); return true;
+    case 'compare':
+      if (!workspace.allows(COMPARE_TOOL)) { session.say('Compare is switched off by the administrator.', 'error'); return true; }
+      workspace.prefer({ compare: !preferences.compare });
+      return true;
     case 'undo':
       // Inside a command Ctrl+Z takes back its last step, when it has one.
       if (session.busy) {
@@ -60,6 +64,16 @@ export function runShortcut(workspace: DraftingWorkspace, action: ShortcutAction
     case 'cancel': return input.escape();
   }
   return false;
+}
+
+const ROAD_TOOL_KEYS = ['Enter', ' ', 'Escape', 'Backspace', 'Delete'];
+
+/** Whether a key is for the road editing tools: no command is running, nothing is being typed, and it is a key they use. `working` says that one other than Select is in use. */
+export function isRoadToolKey({ session, input }: DraftingWorkspace, event: KeyboardEvent, working = false): boolean {
+  if (session.busy || input.typed) return false;
+  if (event.ctrlKey || event.metaKey) return ['z', 'y'].includes(event.key.toLowerCase());
+  // In the command line Enter and Space repeat the last command, unless a line is being drawn, which Enter finishes.
+  return ROAD_TOOL_KEYS.includes(event.key) && !(!working && keyOwner(event.target) === 'command-line' && (event.key === 'Enter' || event.key === ' '));
 }
 
 /** Handle a key press while drafting. Returns true when the key was used and must not reach the page or the browser. */

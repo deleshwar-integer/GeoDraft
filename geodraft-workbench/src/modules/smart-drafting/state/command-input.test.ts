@@ -45,7 +45,7 @@ describe('typing at the command line', () => {
 
   it('keeps the space in a latitude and longitude', () => {
     const { input, session, keys } = typing();
-    keys('l ');
+    keys('di ');
     keys('LL 42.4001, -87.9001');
     expect(input.typed).toBe('LL 42.4001, -87.9001');
     input.key('Enter');

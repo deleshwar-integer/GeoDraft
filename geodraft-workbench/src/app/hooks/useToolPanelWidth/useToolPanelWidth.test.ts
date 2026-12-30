@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TOOL_PANEL_MIN, clampToolPanelWidth, toolPanelMax } from './useToolPanelWidth';
+import { TOOL_PANEL_MIN, clampToolPanelWidth, defaultToolPanelWidth, toolPanelMax, TOOLS_WIDTH } from './useToolPanelWidth';
 
 describe('toolPanelMax', () => {
   it('is 25% of the viewport, kept between 265px and 360px', () => {
@@ -21,5 +21,12 @@ describe('clampToolPanelWidth', () => {
 
   it('keeps a width in range, rounded to whole pixels', () => {
     expect(clampToolPanelWidth(300.6, 1920)).toBe(301);
+  });
+});
+
+describe('defaultToolPanelWidth', () => {
+  it('leaves more of the screen to the map on the steps with tools', () => {
+    expect(defaultToolPanelWidth('forms', 1536)).toBe(360);
+    expect(defaultToolPanelWidth('tools', 1536)).toBe(TOOLS_WIDTH);
   });
 });

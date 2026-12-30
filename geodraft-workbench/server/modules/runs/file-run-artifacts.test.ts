@@ -65,3 +65,10 @@ describe('FileRunArtifacts.findArtifact', () => {
     expect(await artifacts.findArtifact(RUN_ID, '../boundary.geojson')).toBeNull();
   });
 });
+
+
+it('offers original parcel comparison for older runs with preserved source data', async () => {
+  await writeRun(['boundary.geojson', 'parcel_source.geojson', 'parcels.geojson']);
+  const entry = (await artifacts.catalog(RUN_ID))?.find(item => item.name === 'parcel_original.geojson');
+  expect(entry?.label).toBe('Original parcel lines - before ROW cleanup');
+});

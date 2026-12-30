@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testWorkspace } from '../state/test-workspace';
-import { COMMAND_INPUT, handleKey, keyOwner } from './keyboard';
+import { COMMAND_INPUT, handleKey, isRoadToolKey, keyOwner } from './keyboard';
 
 /** Just enough of an element for deciding who owns a key. `inside` is the role or tag of a parent. */
 class FakeElement {
@@ -49,9 +49,9 @@ describe('keyboard isolation', () => {
   it('gives Enter to a button that has the focus, unless something was typed', () => {
     const { workspace } = testWorkspace();
     expect(handleKey(workspace, press(button(), 'Enter'))).toBe(false);
-    handleKey(workspace, press(button(), 'l'));
+    handleKey(workspace, press(button(), 'm'));
     expect(handleKey(workspace, press(button(), 'Enter'))).toBe(true);
-    expect(workspace.session.getState().command).toBe('LINE');
+    expect(workspace.session.getState().command).toBe('MOVE');
   });
 
   it('lets the browser keep its own shortcuts', () => {
@@ -63,7 +63,7 @@ describe('keyboard isolation', () => {
 
   it('edits the text in the command line before it edits the drawing', () => {
     const t = testWorkspace(), { workspace } = t;
-    t.type('L'); t.click([0, 50], [30, 50]); t.type('');
+    t.type('DAL'); t.click([0, 50], [30, 50], [10, 55]);
     workspace.input.type('mo');
     expect(handleKey(workspace, press(box(), 'z', { ctrlKey: true }))).toBe(false);
     expect(handleKey(workspace, press(box(), 'Delete'))).toBe(false);
@@ -99,5 +99,28 @@ describe('keyboard isolation', () => {
     handleKey(t.workspace, press(body(), 'Delete'));
     t.workspace.session.enter();
     expect(t.doc().lines[t.first]).toBeUndefined();
+  });
+});
+
+describe('keys of the road editing tools', () => {
+  const keys = (target: Element) => [press(target, 'Enter'), press(target, 'Escape'), press(target, 'Delete'), press(target, 'Backspace'), press(target, 'z', { ctrlKey: true })];
+
+  it('are left to them until a command runs or something is typed', () => {
+    const { workspace } = testWorkspace(), theirs = () => keys(body()).filter(key => isRoadToolKey(workspace, key)).length;
+    expect(theirs()).toBe(5);
+    expect(isRoadToolKey(workspace, press(body(), 'f'))).toBe(false);
+    workspace.input.type('F');
+    expect(theirs()).toBe(0);
+    workspace.input.submit();
+    expect(workspace.session.getState().command).toBe('FILLET');
+    expect(theirs()).toBe(0);
+    workspace.session.cancel(false);
+    expect(theirs()).toBe(5);
+  });
+
+  it('include those pressed in the empty command line, where Enter repeats the last command unless a tool is in use', () => {
+    const { workspace } = testWorkspace();
+    expect(keys(box()).map(key => isRoadToolKey(workspace, key))).toEqual([false, true, true, true, true]);
+    expect(keys(box()).every(key => isRoadToolKey(workspace, key, true))).toBe(true);
   });
 });

@@ -73,6 +73,8 @@ def prepare(handler, data):
             validate_options(engineering["parcels"])
         except ParcelError as error:
             raise BoundaryError("invalid_parcels", str(error), 400) from error
+    if review_from is None:
+        engineering = {**(engineering or {}), "parcels": {"enabled": True, "mode": "auto", "allow_regrid": True}}
     if "plat_run" in data:
         if review_from:
             raise BoundaryError("invalid_plat_selection", "Start a new extraction for a new plat selection.", 400)

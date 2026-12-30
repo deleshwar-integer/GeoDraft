@@ -111,9 +111,9 @@
         <p id="crs-summary" class="hint" aria-live="polite"></p>
         <button id="cad-regenerate" type="submit" hidden>Regenerate CAD from last run</button>
       </fieldset>
-      <label><input id="include-parcels" type="checkbox"> Include parcel boundaries</label>
+      <label><input id="include-parcels" type="checkbox" checked disabled> Parcel boundaries included in every extraction</label>
       <label for="parcel-source">Parcel source</label>
-      <select id="parcel-source"><option value="auto">Automatic (public GIS first)</option><option value="public">Public GIS only</option><option value="regrid">Regrid API</option></select>
+      <select id="parcel-source"><option value="auto">Automatic (Regrid first, public GIS fallback)</option><option value="public">Public GIS only</option><option value="regrid">Regrid API</option></select>
       <label><input id="parcel-regrid-fallback" type="checkbox"> Allow Regrid fallback (uses account quota)</label>
       <label><input id="planning-widths" type="checkbox" checked> Estimate missing road widths for preliminary edges</label>
       <div class="extraction-actions">

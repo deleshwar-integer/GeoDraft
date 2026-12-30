@@ -3,17 +3,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { BasePointLayer, BoundaryDrawLayer } from '../../../modules/boundary';
 import { MapViewControls, EditorLayer, EDITABLE_LAYERS } from '../../../modules/editor';
 import { FieldOverlay, useField } from '../../../modules/field';
-import { LayerOverlays, LayerPanel, ROAD_LAYER, useBoundaryBounds } from '../../../modules/layers';
+import { LayerLoadingStatus, LayerOverlays, LayerPanel, ROAD_LAYER, useBoundaryBounds } from '../../../modules/layers';
 import { MapCanvas, MapToolbar, StreetView, type BasemapId } from '../../../modules/map';
 import { useRun } from '../../../modules/run';
-import { DraftedObjects, DraftingFrame, DraftingLayer, useDraftedLayers } from '../../../modules/smart-drafting';
+import { CadBaseLayer, DraftedObjects, DraftingFrame, DraftingLayer, useDraftedLayers, useRoadToolsActive, useWorkspace } from '../../../modules/smart-drafting';
 import { ClipToggle, ClippedRoadsOverlay, useViewportClip } from '../../../modules/viewport-clip';
 import { useMeasurementLines } from './useMeasurementLines';
 
 interface WorkbenchProps {
-  /** Whether map clicks edit road lines. Off while the engineer is on another step or drawing the DA. */
+  /** Whether map clicks edit road lines on the Edit step. Off while the engineer is on another step or drawing the DA. */
   editorActive: boolean;
-  /** Whether the drafting tools own the map. */
+  /** Whether the Drafting step has the map, for its commands and for the road editing tools between them. */
   draftingActive: boolean;
   basemap: BasemapId;
   onBasemapChange(basemap: BasemapId): void;
@@ -36,20 +36,25 @@ export function Workbench({ editorActive, draftingActive, basemap, onBasemapChan
   const { enabled: clipping } = useViewportClip();
   const fitBounds = useBoundaryBounds();
   const draftedLayers = useDraftedLayers();
+  const roadTools = useRoadToolsActive(draftingActive);
+  const editing = editorActive || roadTools;
+  const { workspace } = useWorkspace();
   // The editor draws the road lines itself, clipping replaces the plain mapped roads, and Drafting draws the outlines it changed.
   const handledElsewhere = useMemo(() => [...EDITABLE_LAYERS, ...(clipping ? [ROAD_LAYER] : []), ...draftedLayers], [clipping, draftedLayers]);
 
   return <div className="min-h-[55vh] min-w-0 max-md:order-first">
     <DraftingFrame active={draftingActive}>
       <MapCanvas basemap={basemap} onBasemapChange={onBasemapChange}>
-        <MapViewControls active={editorActive && !showScan} />
+        <CadBaseLayer shown={basemap === 'cad'} />
+        <MapViewControls active={editing && !showScan} />
       <BoundaryDrawLayer showPreview={!runId} />
         <BasePointLayer />
         {showScan ? <FieldOverlay /> : <>
           <LayerOverlays exclude={handledElsewhere} />
+          <LayerLoadingStatus />
           <ParcelPreview />
           <ClippedRoadsOverlay />
-          <EditorLayer active={editorActive} />
+          <EditorLayer active={editing} rowUpdates={editorActive || workspace.allows('ROADBOCROW')} />
           <DraftedObjects />
           <DraftingLayer active={draftingActive} />
         </>}

@@ -1,4 +1,5 @@
-import type { Drawing, Entity, Pick } from './drawing';
+import { nearestGridPoint } from './geo/grid';
+import { around, nearestNode, type Drawing, type Entity, type Pick } from './drawing';
 import type { DrawingFrame } from './geo/drawing-frame';
 import { formatArea, formatLength, type DrawingUnit } from './geo/units';
 import { boxesTouch, crossings, elementBox, line, node, pointAt, SAME_POINT_M, type Box, type Node } from './geometry/element';
@@ -63,6 +64,8 @@ export interface SessionHost {
   save(): boolean;
   zoom(target: ZoomTarget): void;
   regenerate(): void;
+  /** Open or close the list of layers. Returns whether it is open now. */
+  toggleLayers(): boolean;
   analyze(ids: readonly string[]): void;
 }
 
@@ -173,7 +176,6 @@ export class DraftingSession {
       get selection() { return session.state.selection.ids; },
       get vertices() { return session.state.selection.vertices; },
       select: (ids, vertices) => session.select(ids, vertices),
-      get lastPoint() { return session.lastPoint; },
       get verifiedWidths() { return host.verifiedWidths(); },
       get confirmEdits() { return session.settings.confirmEdits; },
       get snapCorrectionM() { return session.settings.snapCorrectionM; },
@@ -187,7 +189,7 @@ export class DraftingSession {
       position: p => session.describePosition(p),
       host: {
         undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), zoom: target => host.zoom(target),
-        regenerate: () => host.regenerate(), analyze: ids => host.analyze(ids),
+        regenerate: () => host.regenerate(), toggleLayers: () => host.toggleLayers(), analyze: ids => host.analyze(ids),
       },
     };
   }
@@ -245,6 +247,8 @@ export class DraftingSession {
   get busy() { return this.run !== null; }
 
   start(command: CommandDefinition, log = true) {
+    // Every way to run a command ends here, so this is where a switched-off tool is refused.
+    if (!this.registry.allows(command)) { this.say(`${command.name} is switched off by the administrator.`, 'error'); return; }
     if (this.run && !command.transparent) this.cancel(false);
     if (log) this.say(command.name, 'command');
     if (!command.transparent && !['UNDO', 'REDO', 'SAVE'].includes(command.name)) this.lastCommand = command;
@@ -416,9 +420,10 @@ export class DraftingSession {
   /** The pointer moved. `pixel` is how many metres one screen pixel covers. */
   hover(raw: Vec, pixel: number) {
     const { prompt } = this.state, snap = this.snapAt(raw, pixel), { settings } = this;
+    const system = settings.gridSnap ? this.host.drawingFrame() : null;
     const aided = snap ? { p: snap.p, angle: null } : prompt?.accepts.includes('point') ? aidCursor(raw, prompt.base, pixel, {
       ortho: settings.ortho, polarStep: settings.polar ? settings.polarStepDeg * Math.PI / 180 : null,
-      grid: settings.gridSnap ? { spacing: settings.gridSpacingM, origin: [0, 0] } : null,
+      grid: settings.gridSnap ? { spacing: settings.gridSpacingM, origin: [0, 0], ...(system && { nearest: (p: Vec) => nearestGridPoint(p, settings.gridSpacingM, system) }) } : null,
     }) : { p: raw, angle: null };
     const at = snap ? node(snap.p, snap.ll) : node(aided.p);
     const wants = prompt?.accepts ?? ['objects'];
@@ -474,11 +479,27 @@ export class DraftingSession {
       this.send({ kind: 'point', at: cursor.at });
       return;
     }
+    if (prompt.vertices) {
+      const vertex = this.vertexAt(raw, PICK_PX * pixel);
+      if (vertex) this.send({ kind: 'objects', ids: [vertex.id], remove: shift, box: around(vertex.p, SAME_POINT_M) }); else this.change({ window: raw });
+      return;
+    }
     if (prompt.accepts.includes('objects')) {
       if (cursor.pick) this.send({ kind: 'objects', ids: [cursor.pick.entity.id], remove: shift }); else this.change({ window: raw });
       return;
     }
     if (prompt.accepts.includes('object')) this.say('No line here. Click closer to one.', 'error');
+  }
+
+  /** The nearest vertex of the lines the prompt lets the user pick. */
+  private vertexAt(p: Vec, reach: number): { id: string; p: Vec } | null {
+    let best: { id: string; p: Vec } | null = null;
+    for (const entity of this.host.drawing().entitiesIn(around(p, reach))) {
+      if (!(this.state.prompt?.accept ?? (item => this.editable(item)))(entity)) continue;
+      const index = nearestNode(entity.path, p, best ? dist(best.p, p) : reach);
+      if (index !== null) best = { id: entity.id, p: pathNodes(entity.path)[index].p };
+    }
+    return best;
   }
 
   /** Start a selection window at the given corner, for dragging. */
@@ -487,11 +508,11 @@ export class DraftingSession {
     if (!prompt || prompt.accepts.includes('objects')) this.change({ window: corner });
   }
 
-  /** Left to right takes lines that are fully inside. Right to left also takes lines that only touch the window. */
+  /** Left to right takes lines that are fully inside. Right to left, or when vertices are asked for, also takes lines that only touch the window. */
   closeWindow(corner: Vec, shift = false) {
     const { window, prompt } = this.state;
     if (!window) return;
-    const crossing = corner[0] < window[0];
+    const crossing = corner[0] < window[0] || !!prompt?.vertices;
     const box: Box = { minX: Math.min(window[0], corner[0]), minY: Math.min(window[1], corner[1]), maxX: Math.max(window[0], corner[0]), maxY: Math.max(window[1], corner[1]) };
     const accept = prompt?.accept ?? ((entity: Entity) => this.editable(entity));
     const ids = this.host.drawing().entitiesIn(box).filter(entity => accept(entity) && (crossing ? touchesBox(entity.path, box) : insideBox(entity.path, box))).map(entity => entity.id);

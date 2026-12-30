@@ -77,11 +77,12 @@ export function ChecksTab() {
   };
 
   return <div className="grid gap-3">
-    <div className="flex flex-wrap gap-1.5">
+    {workspace.allows('ANALYZE') ? <div className="flex flex-wrap gap-1.5">
       <Button size="sm" disabled={running} onClick={() => void checks.run('view')}>Check the view</Button>
       <Button size="sm" variant="secondary" disabled={running} onClick={() => void checks.run('all')}>Whole drawing</Button>
       <Button size="sm" variant="secondary" disabled={running || !selection.ids.length} onClick={() => workspace.analyze(selection.ids)}>Selection</Button>
     </div>
+      : <Notice>ANALYZE is switched off by the administrator, so the drawing is not checked.</Notice>}
     {running && <p role="status" className="text-sm text-surface-500">Checking the geometry…</p>}
     {problem && <Notice tone="error">{problem}</Notice>}
     {checkedAt && <>

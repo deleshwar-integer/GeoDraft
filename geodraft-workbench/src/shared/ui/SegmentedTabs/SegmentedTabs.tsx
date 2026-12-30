@@ -28,6 +28,8 @@ interface SegmentedTabsProps<T extends string> {
   size?: 'sm' | 'md';
   /** Stretch the strip across its container, each tab taking an equal share. */
   fill?: boolean;
+  /** Keep one row that scrolls sideways at every width, for a narrow column. Phones always do. */
+  scroll?: boolean;
   className?: string;
 }
 
@@ -51,7 +53,7 @@ export const segmentedPanelId = (id: string, value: string) => `${id}-panel-${va
 
 interface IndicatorRect { left: number; top: number; width: number; height: number }
 
-export function SegmentedTabs<T extends string>({ items, value, onChange, label, id, variant = 'pill', size = 'md', fill = false, className }: SegmentedTabsProps<T>) {
+export function SegmentedTabs<T extends string>({ items, value, onChange, label, id, variant = 'pill', size = 'md', fill = false, scroll = false, className }: SegmentedTabsProps<T>) {
   const s = SIZES[variant][size];
   const underline = variant === 'underline';
   const stripRef = useRef<HTMLDivElement>(null);
@@ -75,7 +77,8 @@ export function SegmentedTabs<T extends string>({ items, value, onChange, label,
         height: tabRect.height,
       });
       // Phones only: bring the chosen tab into view when it sits past the edge of the scrolling strip.
-      if (window.matchMedia('(max-width: 639px)').matches && strip.scrollWidth > strip.clientWidth) {
+      if (scroll) strip.scrollTo({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2 });
+      else if (window.matchMedia('(max-width: 639px)').matches && strip.scrollWidth > strip.clientWidth) {
         tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
@@ -84,7 +87,7 @@ export function SegmentedTabs<T extends string>({ items, value, onChange, label,
     const observer = new ResizeObserver(measure);
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [value, items, variant, size, fill]);
+  }, [value, items, variant, size, fill, scroll]);
 
   function onKeyDown(event: KeyboardEvent) {
     const index = items.findIndex(item => item.value === value);
@@ -112,6 +115,7 @@ export function SegmentedTabs<T extends string>({ items, value, onChange, label,
       underline ? 'border-b border-surface-200' : 'gap-0.5 rounded-full bg-surface-100',
       fill ? 'flex w-full flex-nowrap' : 'inline-flex flex-wrap',
       'max-sm:flex max-sm:max-w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden',
+      scroll && 'flex max-w-full flex-nowrap overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
       s.strip,
       className,
     )}
@@ -125,7 +129,7 @@ export function SegmentedTabs<T extends string>({ items, value, onChange, label,
       className={cn(
         'absolute transition-[left,top,width] duration-[250ms] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none',
         // brand-500 is held saturated in both themes (the sidebar's marker uses it too), so the line reads in light and dark.
-        underline ? cn('-bottom-px rounded-full bg-brand-500', s.line) : 'rounded-full bg-brand-600',
+        underline ? cn('rounded-full bg-brand-500', scroll ? 'bottom-0' : '-bottom-px', s.line) : 'rounded-full bg-brand-600',
       )}
     />}
     {items.map(item => {
@@ -147,6 +151,7 @@ export function SegmentedTabs<T extends string>({ items, value, onChange, label,
           'max-sm:shrink-0',
           underline ? 'rounded-md' : 'gap-1.5 rounded-full',
           s.tab,
+          scroll && 'shrink-0 px-1',
           fill && 'min-w-0 flex-1',
           // brand-700 is the theme's strong brand text (navy in light, pale blue in dark); on the pill the label sits on brand-600, so it is white.
           underline

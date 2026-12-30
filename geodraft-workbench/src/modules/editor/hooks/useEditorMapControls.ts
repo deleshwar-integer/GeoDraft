@@ -6,12 +6,8 @@ import { touchedLineIds } from '../lib/document-ops';
 import { useLatest } from './useLatest';
 
 export function useEditorMapControls(active:boolean){
-  const map=useMap(),{state,dispatch}=useEditor(),latest=useLatest(state);
+  const map=useMap(),{state}=useEditor(),latest=useLatest(state);
   const request=state.mapViewRequest;
-  useEffect(()=>{
-    const report=()=>dispatch({type:'editor-map-zoom',zoom:map.getZoom()});
-    report();map.on('zoomend',report);return ()=>{map.off('zoomend',report);};
-  },[map,dispatch]);
   useEffect(()=>{
     if(!active||!request)return;
     if(request.kind==='focus'){

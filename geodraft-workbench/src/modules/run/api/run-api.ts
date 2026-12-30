@@ -88,7 +88,7 @@ export function getRunReport(id: string) {
   return requestJson<{ report: RunReport }>(runPath(id) + '/report').then(reply => reply.report);
 }
 
-export function previewParcels(input: { boundary?: unknown; base_point?: LngLat; radius_m?: number; parcels: ParcelOptions }) {
+export function previewParcels(input: { context_run?: string; boundary?: unknown; base_point?: LngLat; radius_m?: number; parcels: ParcelOptions }) {
   return requestJson<{ geojson: FeatureCollection; report: ParcelReport }>('/api/parcels/preview', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   });

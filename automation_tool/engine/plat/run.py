@@ -14,6 +14,7 @@ from engine.boundary.core import BoundaryError
 from engine.roads.processor import _parts
 from engine.plat.auto_preview import generate_preview, names_match
 from engine.plat.corners import clean_corridors
+from engine.plat.parcel_shift import shift_corridors_to_parcels
 
 PLAT_EDGE_LAYERS = {"ROW": "plat_row_edges", "BOC": "plat_boc_edges", "EOC": "plat_eoc_edges"}
 PLAT_POINT_LAYER = "plat_field_points"
@@ -88,7 +89,7 @@ def boc_centerline_coverage(references, edges, crs):
 
 
 def build_plat_run_layers(plat, roads, boundary, crs, source, *, alignment_controls=None,
-                          alignment_shifts=None, alignment_profiles=None):
+                          alignment_shifts=None, alignment_profiles=None, parcels=None):
     field = plat["field"]
     original = field["observations"]
     mask = boundary.to_crs(4326).union_all()
@@ -103,6 +104,11 @@ def build_plat_run_layers(plat, roads, boundary, crs, source, *, alignment_contr
         adjusted.append({**feature, "properties": {**feature["properties"], "status": "reviewed_with_controls"}})
     estimates = [feature for feature in shapes if feature["properties"]["feature"] in PLAT_EDGE_LAYERS]
     point_features = [feature for feature in shapes if feature["properties"]["feature"] == "boc_midpoint"]
+    # Parcels are surveyed positions: move each road's whole corridor rigidly onto its parcel frontage first, so
+    # the engineer's later alignment and the junction cleanup start from the parcel-aligned corridor.
+    if parcels is not None:
+        coverage["parcel_row_shift"] = shift_corridors_to_parcels(
+            estimates, boc_lines, dimensions, point_features, parcels, crs)
     if alignment_profiles:
         from engine.imagery_reference.rebuild import rebuild_reference
 

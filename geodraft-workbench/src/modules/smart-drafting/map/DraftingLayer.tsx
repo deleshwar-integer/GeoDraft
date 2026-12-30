@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import '../styles/drafting.css';
 import type L from 'leaflet';
+import { useEditor } from '../../editor';
 import { useMap } from '../../map';
-import { handleKey } from '../lib/keyboard';
+import { handleKey, isRoadToolKey, keyOwner } from '../lib/keyboard';
 import { SHORTCUTS } from '../lib/shortcuts';
-import { useDraftedLayers, useWorkspace } from '../state/SmartDraftingProvider';
+import { useDraftedLayers, useRoadToolsActive, useWorkspace } from '../state/SmartDraftingProvider';
 import type { ViewPort } from '../state/workspace';
 import { CanvasOverlay } from './overlay';
 import { paintCursor, paintObjects, paintScene } from './painter';
-import { attachPointer } from './pointer';
+import { attachPointer, watchPointer } from './pointer';
 import { SnapMenu } from './SnapMenu';
 import { MapView, type Pixel } from './view';
 
@@ -29,14 +30,19 @@ export function DraftedObjects() {
   return null;
 }
 
-/** The drafting session on the map: crosshair, snaps, grips, previews and findings. Place it inside MapCanvas. */
+/**
+ * The drafting session on the map: crosshair, snaps, previews and findings. It takes the clicks while a command runs and
+ * leaves them to the road editing tools otherwise. Place it inside MapCanvas.
+ */
 export function DraftingLayer({ active }: { active: boolean }) {
   const map = useMap(), { workspace, status } = useWorkspace(), [menu, setMenu] = useState<Pixel | null>(null);
-  const drafting = active && status === 'ready';
+  const roadTools = useRoadToolsActive(active), drafting = active && status === 'ready', commanding = drafting && !roadTools;
+  const { state: { tool } } = useEditor(), working = useRef(false);
+  useEffect(() => { working.current = tool !== 'select'; }, [tool]);
 
   useEffect(() => {
     if (!drafting) return;
-    const { session, store, checks, input } = workspace, container = map.getContainer(), view = new MapView(map, workspace.drawing().frame);
+    const { session, store, checks, input } = workspace, view = new MapView(map, workspace.drawing().frame);
     const scene = new CanvasOverlay(map, 440, brush => paintScene(brush, view, workspace));
     const pointer = new CanvasOverlay(map, 445, brush => paintCursor(brush, view, workspace, session.getCursor(), input.typed));
     const both = () => { scene.request(); pointer.request(); };
@@ -66,32 +72,50 @@ export function DraftingLayer({ active }: { active: boolean }) {
     };
     workspace.view = port;
 
-    const detach = attachPointer(container, {
-      view, workspace, onSnapMenu: at => { if (session.getState().prompt?.accepts.includes('point')) setMenu(at); else session.say('The snap menu is for picking a point. Start a command first.'); }, onPress: () => setMenu(null),
-    });
     const onKey = (event: KeyboardEvent) => {
+      if (isRoadToolKey(workspace, event, working.current)) {
+        const { target } = event;
+        if (!(target instanceof HTMLElement) || keyOwner(target) !== 'command-line') return;
+        // They ignore keys from a text field, so the key is sent again from outside the empty command line.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        target.blur();
+        window.dispatchEvent(new KeyboardEvent('keydown', event));
+        return;
+      }
       if (!handleKey(workspace, event, NAMES)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
     window.addEventListener('keydown', onKey, true);
-    container.classList.add('drafting-active');
     map.keyboard.disable();
-    map.doubleClickZoom.disable();
     return () => {
       stops.forEach(stop => stop());
       scene.dispose();
       pointer.dispose();
-      detach();
       map.off('moveend', remember);
       window.removeEventListener('keydown', onKey, true);
-      container.classList.remove('drafting-active');
       map.keyboard.enable();
-      map.doubleClickZoom.enable();
       if (workspace.view === port) workspace.view = null;
-      setMenu(null);
     };
   }, [map, workspace, drafting]);
+
+  useEffect(() => {
+    if (!drafting) return;
+    const { session } = workspace, container = map.getContainer(), view = new MapView(map, workspace.drawing().frame);
+    if (!commanding) return watchPointer(container, { view, workspace });
+    const detach = attachPointer(container, {
+      view, workspace, onSnapMenu: at => { if (session.getState().prompt?.accepts.includes('point')) setMenu(at); else session.say('The snap menu is for picking a point.'); }, onPress: () => setMenu(null),
+    });
+    container.classList.add('drafting-active');
+    map.doubleClickZoom.disable();
+    return () => {
+      detach();
+      container.classList.remove('drafting-active');
+      map.doubleClickZoom.enable();
+      setMenu(null);
+    };
+  }, [map, workspace, drafting, commanding]);
 
   return menu && drafting ? <SnapMenu at={menu} onClose={() => setMenu(null)} /> : null;
 }

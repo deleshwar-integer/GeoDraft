@@ -99,6 +99,7 @@ export class Checks {
   async run(scope: Scope) {
     const { workspace } = this, drawing = workspace.drawing(), ids = typeof scope === 'object' ? new Set(scope.ids) : null;
     if (!this.runId() || workspace.store.get().status !== 'ready') return;
+    if (!workspace.allows('ANALYZE')) { workspace.session.say('ANALYZE is switched off by the administrator.', 'error'); return; }
     clearTimeout(this.timer);
     this.waiting = null;
     const box = scope === 'all' ? null : ids ? drawing.bounds(ids) : workspace.view?.area() ?? null, area = box && grown(box, ids ? 1 : 0);
@@ -126,6 +127,7 @@ export class Checks {
   /** The drawing changed. In Assist mode the surroundings are checked again after a short pause. */
   edited(ids: readonly string[], before: Box | null, plan?: EditPlan) {
     if (plan && !this.applying) this.noteAdjustment(ids, plan);
+    if (!this.workspace.allows('ANALYZE')) return;
     const { mode } = this.workspace.store.get().preferences, after = this.workspace.drawing().bounds(ids);
     const boxes = [before, after, this.waiting].filter(box => box !== null);
     if (mode !== 'assist' || !boxes.length) return;

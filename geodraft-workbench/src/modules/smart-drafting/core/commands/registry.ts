@@ -1,12 +1,11 @@
 import { addVertex, curveFit, deform, deleteVertex, lockVertex, pairShift, segmentArc, snapVertices } from './correct';
 import { chamfer, fillet } from './corners';
 import { breakLine, extend, join, offset, polylineEdit, trim } from './cut';
-import { drawArc, drawCircle, drawLine, drawPolyline } from './draw';
-import { alignedDimension, analyze, area, distance, identify, redo, regenerate, save, undo, zoom } from './inquire';
+import { alignedDimension, analyze, area, distance, identify, layers, redo, regenerate, save, undo, zoom } from './inquire';
 import { align, copy, erase, mirrorCommand, move, rotateCommand, scaleCommand, stretch } from './modify';
 import type { CommandContext, Run } from './prompt';
 
-export type CommandGroup = 'Draw' | 'Modify' | 'Vertices' | 'Correct' | 'Measure' | 'View';
+export type CommandGroup = 'Modify' | 'Vertices' | 'Correct' | 'Measure' | 'View';
 
 export interface CommandDefinition {
   name: string;
@@ -37,11 +36,6 @@ const define = (name: string, aliases: string[], group: CommandGroup, run: Comma
 const inquiry = { undo: null } as const, instant = { undo: null, preview: false } as const;
 
 export const COMMANDS: readonly CommandDefinition[] = [
-  define('LINE', ['L'], 'Draw', drawLine, 'Draw straight lines', 'Points, then Enter', ['first-point', 'next-point']),
-  define('PLINE', ['PL'], 'Draw', drawPolyline, 'Draw one line of straight and curved segments', 'Points, then Enter', ['first-point', 'next-point', 'arc-next', 'arc-second', 'arc-end']),
-  define('ARC', ['A'], 'Draw', drawArc, 'Draw an arc', 'Three points, or center, start and end, or start, end and radius', ['start', 'second', 'end', 'center', 'center-start', 'center-end', 'radius']),
-  define('CIRCLE', ['C'], 'Draw', drawCircle, 'Draw a circle', 'Center and radius, or 2 or 3 points', ['center', 'radius', 'point-1', 'point-2', 'point-3']),
-
   define('MOVE', ['M'], 'Modify', move, 'Move lines', 'Objects, base point, second point', [SELECT, 'base-point', 'second-point']),
   define('COPY', ['CO', 'CP'], 'Modify', copy, 'Copy lines', 'Objects, base point, points', [SELECT, 'base-point', 'copy-point'], { undo: EACH }),
   define('ROTATE', ['RO'], 'Modify', rotateCommand, 'Turn lines about a point', 'Objects, base point, angle', [SELECT, 'base-point', 'value', 'new-value', 'reference', 'reference-second']),
@@ -77,6 +71,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
 
   define('ZOOM', ['Z'], 'View', zoom, 'Change the view', 'Window or option', ['first-corner', 'opposite-corner', SELECT], { ...inquiry, transparent: true }),
   define('REGEN', ['RE'], 'View', regenerate, 'Redraw the display', 'Nothing', [], { ...instant, transparent: true }),
+  define('LAYER', ['LA'], 'View', layers, 'Show or hide the list of layers', 'Nothing', [], { ...instant, transparent: true }),
   define('UNDO', ['U'], 'View', undo, 'Undo the last edit', 'Nothing', [], { ...instant, keys: 'Ctrl+Z' }),
   define('REDO', [], 'View', redo, 'Redo the last undone edit', 'Nothing', [], { ...instant, keys: 'Ctrl+Y' }),
   define('SAVE', [], 'View', save, 'Save the edits', 'Nothing', [], { ...instant, keys: 'Ctrl+S' }),
@@ -89,8 +84,11 @@ export class CommandRegistry {
   /** Aliases that could not be used, with the reason. */
   readonly conflicts: string[] = [];
 
-  /** `custom` maps an alias to a command name. It may take over a built-in alias but never a full command name. */
-  constructor(commands: readonly CommandDefinition[] = COMMANDS, custom: Readonly<Record<string, string>> = {}) {
+  /**
+   * `custom` maps an alias to a command name. It may take over a built-in alias but never a full command name.
+   * `disabled` names the commands an administrator switched off. They are still found by name, so that the session can say why they do not run.
+   */
+  constructor(commands: readonly CommandDefinition[] = COMMANDS, custom: Readonly<Record<string, string>> = {}, private readonly disabled: ReadonlySet<string> = new Set()) {
     for (const command of commands) {
       if (this.commands.has(command.name)) throw new Error(`The command ${command.name} is defined twice.`);
       this.commands.set(command.name, command);
@@ -111,6 +109,7 @@ export class CommandRegistry {
   }
 
   all() { return [...this.commands.values()]; }
+  allows(command: CommandDefinition) { return !this.disabled.has(command.name); }
   find(word: string) { return this.words.get(word.trim().toUpperCase()); }
   aliasesOf(command: CommandDefinition) { return [...this.words].filter(([word, target]) => target === command && word !== command.name).map(([word]) => word); }
 
@@ -120,6 +119,6 @@ export class CommandRegistry {
     if (!word) return [];
     const exact = this.words.get(word);
     const rest = [...this.words].filter(([name, command]) => name.startsWith(word) && command !== exact).map(([, command]) => command);
-    return [...new Set([...(exact ? [exact] : []), ...rest])];
+    return [...new Set([...(exact ? [exact] : []), ...rest])].filter(command => this.allows(command));
   }
 }

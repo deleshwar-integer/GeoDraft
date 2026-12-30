@@ -11,11 +11,13 @@ const FT = 0.3048;
 const ft = (points: Vec[]) => pathFromPoints(points.map(([x, y]): Vec => [x * FT, y * FT]));
 const at = (x: number, y: number): Vec => [x * FT, y * FT];
 const line = (id: string, points: Vec[], layer?: string, properties?: Record<string, unknown>) => testLine(id, ft(points), layer, properties);
+/** The last point the running command took, in feet. */
+const taken = (t: ReturnType<typeof testSession>) => t.session.state.prompt!.base!.map(v => Math.round(v / FT * 1e3) / 1e3 + 0);
 const noSnap = (t: ReturnType<typeof testSession>) => { t.session.configure({ snap: false, confirmEdits: false }); return t; };
 
 describe('command registry', () => {
   const required: Record<string, string> = {
-    LINE: 'L', PLINE: 'PL', ARC: 'A', CIRCLE: 'C', FILLET: 'F', CHAMFER: 'CHA', MOVE: 'M', STRETCH: 'S', OFFSET: 'O', TRIM: 'TR', EXTEND: 'EX', JOIN: 'J', BREAK: 'BR',
+    FILLET: 'F', CHAMFER: 'CHA', MOVE: 'M', STRETCH: 'S', OFFSET: 'O', TRIM: 'TR', EXTEND: 'EX', JOIN: 'J', BREAK: 'BR',
     PEDIT: 'PE', ALIGN: 'AL', ROTATE: 'RO', SCALE: 'SC', COPY: 'CO', MIRROR: 'MI', ERASE: 'E', DIST: 'DI', DIMALIGNED: 'DAL', AREA: 'AA', ID: 'ID', ZOOM: 'Z', REGEN: 'RE',
   };
 
@@ -25,9 +27,9 @@ describe('command registry', () => {
   });
 
   it('takes custom aliases and reports the ones it cannot use', () => {
-    const registry = new CommandRegistry(COMMANDS, { f: 'OFFSET', LINE: 'ARC', xx: 'NOPE', '9a': 'ARC' });
+    const registry = new CommandRegistry(COMMANDS, { f: 'OFFSET', MOVE: 'COPY', xx: 'NOPE', '9a': 'COPY' });
     expect(registry.find('f')?.name).toBe('OFFSET');
-    expect(registry.find('LINE')?.name).toBe('LINE');
+    expect(registry.find('MOVE')?.name).toBe('MOVE');
     expect(registry.conflicts).toHaveLength(3);
   });
 
@@ -69,33 +71,40 @@ describe('command line', () => {
 
   it('reads absolute, relative, polar and geographic input, and direct distance', () => {
     const t = noSnap(testSession([]));
-    t.type('PL', '1010,2020', '@10,5', '@20<90');
-    t.hover(at(60, 45));
-    t.type('25', 'LL 42.4, -87.9', '');
-    expect(t.feet('n1')).toEqual([[10, 20], [20, 25], [20, 45], [45, 45], [0, 0]]);
+    const points = ['1010,2020', '@10,5', '@20<90', '25', 'LL 42.4, -87.9'].map((text, i) => {
+      if (!i) t.type('DI');
+      if (text === '25') t.hover(at(60, 45));
+      t.type(text);
+      const point = taken(t);
+      if (!i) t.type('M');
+      return point;
+    });
+    expect(points).toEqual([[10, 20], [20, 25], [20, 45], [45, 45], [0, 0]]);
   });
 
   it('accepts other units and feet with inches', () => {
     const t = noSnap(testSession([]));
-    t.type('L', '1000,2000', '@3.048m,0', "@5'6\",0", '');
-    expect(t.feet('n2')).toEqual([[10, 0], [15.5, 0]]);
+    t.type('DI', '1000,2000', 'M', '@3.048m,0');
+    expect(taken(t)).toEqual([10, 0]);
+    t.type("@5'6\",0");
+    expect(taken(t)).toEqual([15.5, 0]);
   });
 
   it('explains wrong input and keeps waiting in the same state', () => {
     const t = noSnap(testSession([]));
     t.type('nothing');
     expect(t.last()).toMatchObject({ tone: 'error' });
-    t.type('L', '1000,2000', '@5<', 'banana', '1,2,3');
+    t.type('DI', '1000,2000', '@5<', 'banana', '1,2,3');
     expect(t.session.state.history.filter(item => item.tone === 'error')).toHaveLength(4);
     expect(t.session.state.prompt?.state).toBe('next-point');
   });
 
   it('refuses absolute coordinates when the drawing grid is not verified', () => {
     const t = noSnap(testSession([], { drawingFrame: () => null }));
-    t.type('L', '1000,2000');
+    t.type('DI', '1000,2000');
     expect(t.last()?.text).toContain('not verified');
-    t.type('LL 42.4, -87.9', '@10,0', '');
-    expect(t.feet('n1')).toEqual([[0, 0], [10, 0]]);
+    t.type('LL 42.4, -87.9', 'M', '@10,0');
+    expect(taken(t)).toEqual([10, 0]);
   });
 
   it('repeats the last command with Enter and cancels with Escape without a trace', () => {
@@ -137,11 +146,11 @@ describe('command line', () => {
 
   it('zooms inside another command and comes back to it', () => {
     const t = noSnap(testSession([line('a', [[0, 0], [10, 0]])]));
-    t.type('L', '1000,2000', "'z", 'E');
+    t.type('DI', '1000,2000', "'z", 'E');
     expect(t.zooms).toHaveLength(1);
-    expect(t.session.state).toMatchObject({ command: 'LINE', prompt: { state: 'next-point' } });
-    t.type('@5,5', '');
-    expect(t.feet('n1')).toEqual([[0, 0], [5, 5]]);
+    expect(t.session.state).toMatchObject({ command: 'DIST', prompt: { state: 'next-point' } });
+    t.type('M', '@5,5');
+    expect(taken(t)).toEqual([5, 5]);
   });
 
   it('takes Window in ZOOM, although the prompt asks for a window already', () => {
@@ -205,14 +214,13 @@ describe('editing commands', () => {
     expect(t.drawing.get('n1')!.properties).toMatchObject({ source: 'smart_drafting', copied_from: 'a' });
     t.type('TR'); t.click(at(80, 0)); t.session.enter();
     expect(t.feet('a')).toEqual([[0, 0], [50, 0]]);
-    t.type('E'); t.click(at(50, -10)); t.session.enter();
-    t.type('L', '1080,1990', '@0,40', '', 'EX'); t.click(at(40, 0)); t.session.enter();
+    pick(t, 'b'); t.type('M', '1050,2000', '1080,2000', 'EX'); t.click(at(40, 0)); t.session.enter();
     expect(t.feet('a')).toEqual([[0, 0], [80, 0]]);
     t.type('BR'); t.click(at(20, 0)); t.type('S');
-    expect([t.feet('a'), t.feet('n3')]).toEqual([[[0, 0], [20, 0]], [[20, 0], [80, 0]]]);
-    pick(t, 'a', 'n3'); t.type('J', '0');
+    expect([t.feet('a'), t.feet('n2')]).toEqual([[[0, 0], [20, 0]], [[20, 0], [80, 0]]]);
+    pick(t, 'a', 'n2'); t.type('J', '0');
     expect(t.feet('a')).toEqual([[0, 0], [20, 0], [80, 0]]);
-    expect(t.drawing.get('n3')).toBeUndefined();
+    expect(t.drawing.get('n2')).toBeUndefined();
   });
 
   it('closes, simplifies and reverses with PEDIT', () => {
@@ -228,18 +236,6 @@ describe('editing commands', () => {
     expect(t.feet('a')).toEqual([[100, 0], [100, 10]]);
     pick(t, 'a'); t.type('AL', '1100,2000', '1000,2000', '1100,2010', '1020,2000', 'Y');
     expect(t.feet('a')).toEqual([[0, 0], [20, 0]]);
-  });
-
-  it('draws arcs and circles that stay true arcs', () => {
-    const t = noSnap(testSession([]));
-    t.type('A', '1000,2000', '1010,2010', '1020,2000', 'C', '1050,2000', 'D', '20');
-    const [first, circle] = ['n1', 'n2'].map(id => t.drawing.get(id)!.path);
-    expect((first.els[0] as ArcElement).r / FT).toBeCloseTo(10, 4);
-    expect(circle.closed).toBe(true);
-    expect((circle.els[0] as ArcElement).r / FT).toBeCloseTo(10, 4);
-    t.type('PL', '1000,2100', '@20,0', 'A', '@10,10', '');
-    const smooth = t.drawing.get('n3')!.path.els[1] as ArcElement;
-    expect(smooth.r / FT).toBeCloseTo(10, 4);
   });
 
   it('undoes and redoes one command at a time', () => {
@@ -362,36 +358,106 @@ describe('vertices and corrections', () => {
   });
 });
 
+describe('fillet where a road goes on', () => {
+  const fillet = (t: ReturnType<typeof testSession>, ...picks: Vec[]) => { t.session.configure({ snap: false }); t.type('f'); t.click(...picks); };
+
+  it('leaves the main line of a T junction whole and trims the side line', () => {
+    const t = testSession([line('main', [[0, 0], [100, 0], [200, 0]]), line('side', [[60, 80], [60, 1]])]);
+    fillet(t, at(40, 0), at(60, 40));
+    expect(t.session.state.prompt?.text).toContain('stays whole');
+    t.session.enter();
+    expect(t.feet('main')).toEqual([[0, 0], [100, 0], [200, 0]]);
+    expect(t.feet('side')).toEqual([[60, 80], [60, 10]]);
+    expect(t.feet('n1')).toEqual(expect.arrayContaining([[50, 0], [60, 10]]));
+  });
+
+  it('gives the same result when the lines are picked the other way around', () => {
+    const t = testSession([line('main', [[0, 0], [100, 0], [200, 0]]), line('side', [[60, 80], [60, 1]])]);
+    fillet(t, at(60, 40), at(90, 0));
+    t.session.enter();
+    expect(t.feet('main')).toHaveLength(3);
+    expect(t.feet('n1')).toEqual(expect.arrayContaining([[70, 0], [60, 10]]));
+  });
+
+  it('still trims a short end that was drawn past the corner', () => {
+    const t = testSession([line('a', [[0, 0], [75, 0]]), line('b', [[60, 80], [60, -15]])]);
+    fillet(t, at(40, 0), at(60, 40));
+    t.session.enter();
+    expect([t.feet('a'), t.feet('b')]).toEqual([[[0, 0], [50, 0]], [[60, 80], [60, 10]]]);
+  });
+
+  it('only adds the arc where both lines go on', () => {
+    const t = testSession([line('a', [[0, 0], [200, 0]]), line('b', [[60, 80], [60, -80]])]);
+    fillet(t, at(40, 0), at(60, 40));
+    expect(t.session.state.prompt?.text).toContain('Both lines');
+    t.session.enter();
+    expect([t.feet('a'), t.feet('b')]).toEqual([[[0, 0], [200, 0]], [[60, 80], [60, -80]]]);
+    expect(t.drawing.get('n1')).toBeDefined();
+  });
+});
+
+describe('picking vertices for VSNAP', () => {
+  const start = () => { const t = testSession([line('base', [[-50, 0], [50, 0]]), line('up', [[0, 30], [0, 1.5]])]); t.session.configure({ snap: false }); t.type('VS'); return t; };
+
+  it.each([['left to right', at(-3, 4), at(3, 0.8)], ['right to left', at(3, 4), at(-3, 0.8)]])('takes an end in a window drawn %s', (_, a, b) => {
+    const t = start();
+    t.click(a, b); t.type('E'); t.session.enter();
+    expect(t.feet('up')).toEqual([[0, 30], [0, 0]]);
+  });
+
+  it('says so when the window holds no vertex, and keeps asking', () => {
+    const t = start();
+    t.click(at(10, 5), at(20, -5));
+    expect(t.last()).toMatchObject({ tone: 'error', text: expect.stringContaining('No vertex') });
+    expect(t.session.state.prompt?.state).toBe('select-vertices');
+  });
+
+  it('takes only the clicked vertex', () => {
+    // Both ends of the line are close enough to another line to be moved.
+    const t = testSession([line('base', [[-50, 0], [50, 0]]), line('top', [[-50, 31], [50, 31]]), line('up', [[0, 30], [0, 1.5]])]);
+    t.session.configure({ snap: false }); t.type('VS');
+    t.click(at(0.2, 1.7)); t.type('E'); t.session.enter();
+    expect(t.feet('up')).toEqual([[0, 30], [0, 0]]);
+  });
+
+  it('starts a window on a line when no vertex is near the click', () => {
+    const t = start();
+    t.click(at(-3, 0));
+    expect(t.session.state.window).not.toBeNull();
+    t.click(at(3, 4)); t.type('E'); t.session.enter();
+    expect(t.feet('up')).toEqual([[0, 30], [0, 0]]);
+  });
+});
+
 describe('snapping while drafting', () => {
   it('uses the exact stored coordinate of the vertex it snapped to', () => {
     const t = testSession([line('a', [[0, 0], [33.333, 12.7]])]);
-    t.type('L'); t.click(at(33.2, 12.6)); t.type('@5,0', '');
+    t.type('DAL'); t.click(at(33.2, 12.6)); t.type('@5,0', '1036,2020');
     expect(t.lines()[1].points[0]).toEqual(t.lines()[0].points[1]);
   });
 
   it('takes a snap mode for one point only', () => {
     const t = testSession([line('a', [[0, 0], [40, 0]])]);
     t.session.configure({ modes: ['END'] as SnapMode[] });
-    t.type('L', 'mid');
+    t.type('DI', 'mid');
     expect(t.session.state.override).toBe('MID');
     t.click(at(20.5, 0.4));
     expect(t.session.state.override).toBeNull();
-    t.type('@0,10', '');
-    expect(t.feet('n1')[0]).toEqual([20, 0]);
+    expect(taken(t)).toEqual([20, 0]);
   });
 
   it('finds the middle of two points', () => {
     const t = testSession([line('a', [[0, 0], [40, 0]]), line('b', [[0, 30], [40, 30]])]);
-    t.type('L', 'm2p'); t.click(at(0, 0), at(40, 30)); t.type('@1,0', '');
-    expect(t.feet('n1')[0]).toEqual([20, 15]);
+    t.type('DI', 'm2p'); t.click(at(0, 0), at(40, 30));
+    expect(taken(t)).toEqual([20, 15]);
   });
 
   it('tracks from a point the cursor rested on', () => {
     const t = testSession([line('a', [[0, 0], [40, 10]])]);
-    t.type('L'); t.hover(at(40, 10)); t.session.dwell();
+    t.type('DI'); t.hover(at(40, 10)); t.session.dwell();
     t.hover(at(60, 10.2));
     expect(t.session.cursor?.snap).toMatchObject({ kind: 'TRACK' });
-    t.click(at(60, 10.2)); t.type('@1,0', '');
-    expect(t.feet('n1')[0]).toEqual([60, 10]);
+    t.click(at(60, 10.2));
+    expect(taken(t)).toEqual([60, 10]);
   });
 });

@@ -1,6 +1,5 @@
 import { Eye, EyeOff, Filter, Lock, LockOpen, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { SectionLabel } from '../../../shared/ui';
 import { cn } from '../../../shared/lib/cn';
 import { layerKey, layerStyle, useLayers } from '../../layers';
 import { sourceLayer } from '../adapter/references';
@@ -26,7 +25,7 @@ function IconToggle({ label, on, onClick, children }: { label: string; on: boole
     className={cn('grid size-6 place-items-center rounded-sm hover:bg-surface-100', on ? 'text-surface-800' : 'text-surface-400')}>{children}</button>;
 }
 
-/** Layers with what drafting needs to know about each: shown, locked, selectable, and which one new lines go to. */
+/** Layers with what drafting needs to know about each: shown, locked, selectable, and which one OFFSET can draw on. */
 export function LayerTree() {
   const { workspace, preferences, layer: current, run, hidden } = useWorkspace(), { layers, toggleLayer } = useLayers();
   useSession();
@@ -38,7 +37,6 @@ export function LayerTree() {
   const others = layers.filter(({ entry }) => !GROUPS.some(group => group.layers.includes(layerKey(entry.name))));
 
   return <section className="grid gap-2" aria-label="Layers">
-    <SectionLabel>Layers</SectionLabel>
     {GROUPS.map(group => {
       const rows = group.layers.filter(layer => byKey.has(layer) || counts.has(layer) || layer === 'observed_road_edges');
       return rows.length > 0 && <div key={group.title} role="group" aria-label={group.title}>
@@ -49,7 +47,7 @@ export function LayerTree() {
           return <div key={layer} className={cn('flex items-center gap-1 rounded-sm pl-1', current === layer && 'bg-brand-50')}>
             <i className="h-1 w-4 shrink-0 rounded-full" style={{ background: layer === DIMENSION_LAYER ? COLOURS.reference : layerStyle(layer).color }} />
             <span className={cn('min-w-0 flex-1 truncate text-sm', visible ? 'text-surface-800' : 'text-surface-400')}>{name} <span className="text-2xs text-surface-400">{item?.loading ? 'loading' : counts.get(layer) ?? ''}</span></span>
-            {target && <IconToggle label={current === layer ? `New lines go to ${name}` : `Draw on ${name}`} on={current === layer} onClick={() => workspace.setLayer(layer)}><Pencil size={13} /></IconToggle>}
+            {target && workspace.allows('OFFSET') && <IconToggle label={current === layer ? `OFFSET can draw on ${name}` : `Let OFFSET draw on ${name}`} on={current === layer} onClick={() => workspace.setLayer(layer)}><Pencil size={13} /></IconToggle>}
             <IconToggle label={picks ? `Stop limiting the selection to ${name}` : `Select only ${name}`} on={picks} onClick={() => filter(layer)}><Filter size={13} className={picks ? 'fill-current' : ''} /></IconToggle>
             <IconToggle label={locked ? `Unlock ${name}` : `Lock ${name}`} on={locked} onClick={() => workspace.toggleLock(layer)}>{locked ? <Lock size={13} /> : <LockOpen size={13} />}</IconToggle>
             {item ? <IconToggle label={visible ? `Hide ${name}` : `Show ${name}`} on={visible} onClick={() => toggleLayer(item.entry.name, !item.enabled)}>{visible ? <Eye size={13} /> : <EyeOff size={13} />}</IconToggle> : <span className="size-6" />}

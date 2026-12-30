@@ -70,12 +70,12 @@ function OneLine({ entity }: { entity: Entity }) {
 export function PropertiesTab() {
   const { workspace } = useWorkspace(), { selection } = useSession(), drawing = workspace.drawing();
   const entities = selection.ids.flatMap(id => drawing.get(id) ?? []);
-  if (!entities.length) return <p className="text-sm text-surface-500">Click a line to select it. Drag left to right to select what is inside the window, or right to left to also take what it touches.</p>;
+  if (!entities.length) return <p className="text-sm text-surface-500">Click a line on the map to select it. Shift and click selects several.</p>;
   const box = drawing.bounds(selection.ids);
   return <div className="grid gap-3">
     <div className="flex flex-wrap gap-1.5">
       <Button size="sm" variant="secondary" onClick={() => box && workspace.zoom(box)}>Zoom to it</Button>
-      <Button size="sm" variant="secondary" onClick={() => workspace.analyze(selection.ids)}>Check it</Button>
+      {workspace.allows('ANALYZE') && <Button size="sm" variant="secondary" onClick={() => workspace.analyze(selection.ids)}>Check it</Button>}
       <Button size="sm" variant="secondary" onClick={() => workspace.session.clearSelection()}>Deselect</Button>
     </div>
     {entities.length === 1 ? <OneLine entity={entities[0]} /> : <Facts rows={[

@@ -1,4 +1,5 @@
 import type { LngLat } from '../../../shared/types/geo';
+import type { ToolAccessReply, ToolAccessRequest } from '../../../../shared/settings/tool-access';
 import { requestJson } from '../../../shared/lib/http';
 import type { DrawingFrameData } from '../core/geo/drawing-frame';
 
@@ -183,6 +184,10 @@ export const removeReference = (id: string, reference: string) => post<{ removed
 export const sendFeedback = (id: string, body: Feedback) => post<unknown>(run(id, 'feedback'), body);
 export const getFeedback = (id: string) => requestJson<FeedbackSummary>(run(id, 'feedback'));
 export const verifyDxf = (id: string, body: { layers: unknown; drafting: unknown[] }) => post<DxfCheck>(run(id, 'verify-dxf'), body);
+
+const TOOLS_URL = '/api/settings/drafting-tools';
+export const getToolAccess = () => requestJson<ToolAccessReply>(TOOLS_URL);
+export const saveToolAccess = (changes: ToolAccessRequest['changes']) => post<ToolAccessReply>(TOOLS_URL, { changes } satisfies ToolAccessRequest);
 
 const batch = (id: string) => `/api/drafting/batch/${encodeURIComponent(id)}`;
 export const startBatch = (body: { runs: string[]; settings?: AnalysisSettings; types?: string[] }) => post<BatchStatus>('/api/drafting/batch', body);

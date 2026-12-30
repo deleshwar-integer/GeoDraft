@@ -140,6 +140,18 @@ def collect_parcels(boundary, options, *, cache_dir=None, progress=None):
         complete = regrid_for(area)
         report["status"] = "success" if complete else ("partial" if features else "unavailable")
     else:
+        if mode == "auto" and options.get("allow_regrid") is True:
+            emit("Trying Regrid first; public GIS will be used if it cannot resolve the search.", "info", source="Regrid")
+            if regrid_for(area):
+                report.update(status="success", parcel_count=len(features), record_limit=limit,
+                              address_count=sum(bool(f["properties"].get("address")) for f in features),
+                              house_number_count=sum(bool(f["properties"].get("house_number")) for f in features))
+                emit(f"Parcel search finished: {len(features)} outlines loaded from Regrid.", "success", source="Regrid")
+                return gpd.GeoDataFrame.from_features(features,crs=4326), report
+            # Avoid stacking incomplete Regrid polygons over a public provider's polygons.
+            features.clear(); seen.clear()
+            emit("Regrid did not provide complete results; switching to public GIS.", "warning")
+            options = {**options, "allow_regrid": False}
         registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
         emit("Identifying states and counties intersecting the search area.", source="US Census TIGERweb", source_url="https://tigerweb.geo.census.gov/")
         county_lookup_failed = False
@@ -224,8 +236,16 @@ def save_run_parcels(staging, boundary, report, options=None):
         return
     try:
         frame, result = collect_parcels(boundary, options["parcels"], progress=lambda event: print("Parcel event: " + json.dumps(event), flush=True))
-    except (ParcelError, ValueError) as error:
+    except (ParcelError, ValueError, OSError, ShapelyError) as error:
         frame, result = empty_frame(), {"status": "unavailable", "parcel_count": 0, "issues": [str(error)], "sources": [], "counties": []}
+    if frame.empty and options["parcels"].get("enabled") is True:
+        message = "Parcels unavailable. Continuing the normal ROW, BOC, EOC and measurement layout; parcel alignment will be skipped."
+        event = {"sequence": len(result.get("events", [])) + 1, "timestamp": datetime.now(timezone.utc).isoformat(),
+                 "status": "warning", "source": "Normal drawing fallback", "message": message}
+        result.setdefault("events", []).append(event)
+        result.setdefault("issues", []).append(message)
+        result["normal_drawing_fallback"] = True
+        print("Parcel event: " + json.dumps(event), flush=True)
     report["parcels"] = result
     report.setdefault("source_coverage", {})["parcels"] = result["status"]
     report["warnings"].extend(result.get("issues", []))

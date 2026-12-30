@@ -118,7 +118,7 @@ describe('modes', () => {
   it('look around an edit again in Assist mode, but not in Manual mode', async () => {
     for (const [mode, requests] of [['assist', 1], ['manual', 0]] as const) {
       const t = testWorkspace({ mode }), { asked } = engine([]);
-      t.type('L'); t.click([0, 50], [30, 50]); t.type('');
+      t.type('DAL'); t.click([0, 50], [30, 50], [10, 55]);
       await vi.advanceTimersByTimeAsync(2000);
       expect(asked).toHaveLength(requests);
       if (requests) expect(asked[0].area).toHaveLength(4);

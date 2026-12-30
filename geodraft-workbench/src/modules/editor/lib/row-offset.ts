@@ -4,19 +4,33 @@ import type { LngLat } from '../../../shared/types/geo';
 import { addLine, removeLines } from './document-ops';
 import { culDeSacOwners } from './cul-de-sac';
 import type { EditorDocument } from './types';
+import { cross, dot, norm, selfCrosses, sub, trimOffsetLoops } from './offset-geometry';
+import { applyRowAroundCurve, matchRowApproaches, rowAroundCurve } from './row-around-curve';
+import { savedCurves } from './saved-curves';
 
 const FT = 0.3048;
 export const ROW_GAP_TOLERANCE = 0.003048; // 0.01 ft, against the displayed polyline geometry.
 export interface RowOffsetOptions { sourceId: string; gapFt: string; side: 1 | -1; replaceIds: string[]; measurementBasis?: 'existing-row'; reference?: RowFieldReference }
-const sub = (a: Point2,b: Point2): Point2 => [a[0]-b[0],a[1]-b[1]];
-const dot = (a: Point2,b: Point2) => a[0]*b[0]+a[1]*b[1];
-const cross = (a: Point2,b: Point2) => a[0]*b[1]-a[1]*b[0];
-const norm = (a: Point2) => Math.hypot(...a);
 const same = (a:LngLat,b:LngLat) => a[0]===b[0]&&a[1]===b[1];
 export const isBoc = (layer: string) => ['plat_boc_edges','road_left_edges','road_right_edges'].includes(layer);
 
+export interface BocSource {
+  id: string;
+  points: LngLat[];
+  /** First and last point of the curve between the straight approaches. Null for a line without one. */
+  curve: [number, number] | null;
+}
+
+/** The part of a line that is a corner curve or a cul-de-sac bulb. */
+function curveRange(line:EditorDocument['lines'][string]):[number,number]|null {
+  if(Array.isArray(line.properties.source_line_ids))return [0,line.points.length-1];
+  const curves=savedCurves(line);
+  if(curves.length)return [Math.min(...curves.map(c=>c.start)),Math.max(...curves.map(c=>c.end))];
+  return line.properties.source==='manual_corner_fit'?[0,line.points.length-1]:null;
+}
+
 /** Orient and join the two saved approach edges with their bulb connector. */
-export function bocOffsetSource(doc:EditorDocument,id:string): {id:string;points:LngLat[]} | null {
+export function bocOffsetSource(doc:EditorDocument,id:string): BocSource | null {
   const owner = culDeSacOwners(doc).get(id);
   if (owner?.length === 1) id=owner[0];
   const line=doc.lines[id];
@@ -25,6 +39,8 @@ export function bocOffsetSource(doc:EditorDocument,id:string): {id:string;points
   if(!isBoc(line.layer)&&!(Array.isArray(linked)&&linked.length===2
     &&linked.every(id=>typeof id==='string'&&doc.lines[id]&&isBoc(doc.lines[id].layer)))) return null;
   let points=[...line.points];
+  const range=curveRange(line);
+  let before=0;
   const members=line.properties.source_line_ids;
   if(Array.isArray(members)&&members.length===2){
     const used=new Set<string>();
@@ -37,6 +53,7 @@ export function bocOffsetSource(doc:EditorDocument,id:string): {id:string;points
       const oriented=end==='start'
         ? (same(other.points.at(-1)!,at)?other.points:[...other.points].reverse())
         : (same(other.points[0],at)?other.points:[...other.points].reverse());
+      if(end==='start')before=oriented.length-1;
       points=end==='start'?[...oriented.slice(0,-1),...points]:[...points,...oriented.slice(1)];
     }
   }
@@ -50,10 +67,11 @@ export function bocOffsetSource(doc:EditorDocument,id:string): {id:string;points
       const other=matches[0];used.add(other.id);
       const oriented=end==='start'?(same(other.points.at(-1)!,at)?other.points:[...other.points].reverse())
         :(same(other.points[0],at)?other.points:[...other.points].reverse());
+      if(end==='start')before=oriented.length-1;
       points=end==='start'?[...oriented.slice(0,-1),...points]:[...points,...oriented.slice(1)];
     }
   }
-  return {id,points};
+  return {id,points,curve:range&&[range[0]+before,range[1]+before]};
 }
 
 /** Infer the signed perpendicular gap from long, parallel straight approach segments only. */
@@ -115,18 +133,6 @@ export function detectRowGap(doc:EditorDocument,source:LngLat[],nearby=true): {g
   return {gapFt:Math.abs(gap)/FT,side:(gap>0?1:-1) as 1|-1,ids:[...new Set(samples.map(s=>s.id))]};
 }
 
-function selfCrosses(points:Point2[]) {
-  for(let i=1;i<points.length;i++) for(let j=i+2;j<points.length;j++){
-    const a=points[i-1],b=points[i],c=points[j-1],d=points[j];
-    if(Math.max(a[0],b[0])<Math.min(c[0],d[0])-1e-8||Math.max(c[0],d[0])<Math.min(a[0],b[0])-1e-8
-      ||Math.max(a[1],b[1])<Math.min(c[1],d[1])-1e-8||Math.max(c[1],d[1])<Math.min(a[1],b[1])-1e-8) continue;
-    const u=sub(b,a),v=sub(d,c),w=sub(c,a),det=cross(u,v);
-    if(Math.abs(det)<1e-10){ if(Math.abs(cross(w,u))<1e-8) return true; continue; }
-    const t=cross(w,v)/det,s=cross(w,u)/det;
-    if(t>=-1e-8&&t<=1+1e-8&&s>=-1e-8&&s<=1+1e-8) return true;
-  }
-  return false;
-}
 /** A normal offset toward a bend's centre needs a gap smaller than that bend's radius. */
 export function rowOffsetBendLimit(points:LngLat[],signedGap:number) {
   if(points.length<3||!Number.isFinite(signedGap)||!signedGap)return null;
@@ -142,7 +148,7 @@ export function rowOffsetBendLimit(points:LngLat[],signedGap:number) {
   return limit;
 }
 
-/** Remove closed offset loops at concave shoulders, retaining the outer path. */
+/** Round the sharp joins of an offset path. */
 function roundedOffsetJoins(points:Point2[],gap:number) {
   const result:Point2[]=[points[0]];
   for(let i=1;i<points.length-1;i++){
@@ -157,25 +163,6 @@ function roundedOffsetJoins(points:Point2[],gap:number) {
   }
   result.push(points.at(-1)!);return result;
 }
-function trimOffsetLoops(input:Point2[]) {
-  let points=input;
-  for(let pass=0;pass<input.length;pass++){
-    let trimmed=false;
-    outer: for(let i=1;i<points.length;i++)for(let j=i+2;j<points.length;j++){
-      const a=points[i-1],b=points[i],c=points[j-1],d=points[j];
-      const u=sub(b,a),v=sub(d,c),det=cross(u,v);
-      if(Math.abs(det)<1e-10)continue;
-      const w=sub(c,a),t=cross(w,v)/det,q=cross(w,u)/det;
-      if(t<0||t>1||q<0||q>1)continue;
-      const joint:Point2=[a[0]+t*u[0],a[1]+t*u[1]];
-      points=[...points.slice(0,i),joint,...points.slice(j)].filter((p,k,list)=>!k||norm(sub(p,list[k-1]))>1e-7);
-      trimmed=true;break outer;
-    }
-    if(!trimmed)break;
-  }
-  return points;
-}
-
 export function parallelRow(points:LngLat[],signedGap:number,trimShoulders=false) {
   const fail=(error:string,blockedPoint?:LngLat)=>({error,points:[] as LngLat[],checks:[] as {from:LngLat;to:LngLat;gapFt:number}[],maxErrorFt:Infinity,blockedPoint});
   if(!Number.isFinite(signedGap)||Math.abs(signedGap)<0.001) return fail('Enter a positive BOC-ROW gap.');
@@ -279,10 +266,28 @@ function rowTails(doc:EditorDocument,ids:string[],core:LngLat[],tolerance=ROW_GA
   return {points:combined,error:''};
 }
 
-export function prepareRowOffset(doc:EditorDocument,options:RowOffsetOptions) {
+export interface RowOffsetFit {
+  error: string;
+  warning?: string;
+  points: LngLat[];
+  checks: { from: LngLat; to: LngLat; gapFt: number }[];
+  maxErrorFt: number;
+  source: BocSource | null;
+  blockedPoint: LngLat | undefined;
+  /** Set when the ROW beside both approaches was found and only the curve between them is new. */
+  around?: ReturnType<typeof rowAroundCurve>;
+}
+
+export function prepareRowOffset(doc:EditorDocument,options:RowOffsetOptions): RowOffsetFit {
   const source=bocOffsetSource(doc,options.sourceId);
   if(!source) return {error:'Select an intact BOC curve or cul-de-sac with connected approach edges.',points:[] as LngLat[],checks:[],maxErrorFt:Infinity,source:null,blockedPoint:undefined as LngLat|undefined};
-  const detected=options.measurementBasis==='existing-row'?detectRowGap(doc,source.points):null;
+  const match=options.measurementBasis==='existing-row'?matchRowApproaches(doc,source):null;
+  const wanted=new Set(options.replaceIds);
+  if(match&&match.side===options.side&&wanted.size===match.ids.length&&match.ids.every(id=>wanted.has(id))){
+    const around=rowAroundCurve(doc,source,match),{error,points,checks,maxErrorFt,blockedPoint}=around;
+    return {error,points,checks,maxErrorFt,blockedPoint,source,around};
+  }
+  const detected=match??(options.measurementBasis==='existing-row'?detectRowGap(doc,source.points):null);
   if(options.measurementBasis==='existing-row'&&!detected)return {error:'Nearby BOC/ROW spacing is missing or varies. Select a section with a consistent perpendicular gap.',points:[] as LngLat[],checks:[],maxErrorFt:Infinity,source,blockedPoint:undefined as LngLat|undefined};
   const reference=detected?{feet:detected.gapFt}:referenceGap(options.reference);
   if(!reference||(!detected&&options.reference?.sourceId!==source.id))return {error:'Load the linked GPKG ROW/BOC measurements first. Drawn spacing is not an authoritative measurement.',points:[] as LngLat[],checks:[],maxErrorFt:Infinity,source,blockedPoint:undefined as LngLat|undefined};
@@ -325,9 +330,10 @@ export function prepareRowOffset(doc:EditorDocument,options:RowOffsetOptions) {
 export function applyRowOffset(doc:EditorDocument,options:RowOffsetOptions) {
   const fit=prepareRowOffset(doc,options);
   if(fit.error||!fit.source) return null;
+  if(fit.around)return applyRowAroundCurve(doc,fit.source.id,fit.around);
   const ids=[...new Set(options.replaceIds)];
   const properties={source:'boc_row_offset',boc_source_id:fit.source.id,offset_ft:Number(options.gapFt),offset_side:options.side,
-    measurement_basis:options.measurementBasis??'gpkg',offset_max_error_ft:fit.maxErrorFt,offset_warning:'warning' in fit?fit.warning:undefined,offset_tolerance_ft:0.01,offset_check_count:fit.checks.length,gpkg_measurement_reference:options.reference};
+    measurement_basis:options.measurementBasis??'gpkg',offset_max_error_ft:fit.maxErrorFt,offset_warning:fit.warning,offset_tolerance_ft:0.01,offset_check_count:fit.checks.length,gpkg_measurement_reference:options.reference};
   if(ids.length){
     const copies=doc.order.filter(id=>!ids.includes(id)&&doc.lines[id].layer==='plat_row_edges'&&doc.lines[id].properties.boc_source_id===fit.source!.id);
     const next=removeLines(doc,[...ids.slice(1),...copies]),id=ids[0];

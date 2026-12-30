@@ -14,29 +14,26 @@ interface MapCardProps {
   buttonLabel?: string;
   /** Spoken name of the card itself. */
   cardLabel: string;
-  /** Sizing and layout of the card's content, for example its width. */
+  /** Sizing and layout of the card's content, for example its width. Give the width in rem: `w-64` shrinks with the card's smaller spacing. */
   className?: string;
   /** Runs once the card has closed, before focus goes back to its button; `preventDefault()` leaves focus where it is. */
   onCloseAutoFocus?(event: Event): void;
-  /** Draw the card's content at the tool column's smaller density: 0.75x spacing and a step smaller type.
-   *  Widths in `className` should then be in rem, because Tailwind's `w-64` shrinks with the spacing. */
-  compact?: boolean;
   children: ReactNode;
 }
 
 /** A button on the map that drops a floating card; the toolbar places the buttons side by side. */
-export function MapCard({ open, onOpenChange, label, icon, buttonLabel, cardLabel, className, onCloseAutoFocus, compact, children }: MapCardProps) {
+export function MapCard({ open, onOpenChange, label, icon, buttonLabel, cardLabel, className, onCloseAutoFocus, children }: MapCardProps) {
   return <Popover open={open} onOpenChange={onOpenChange}>
     <PopoverTrigger asChild>
       <Button variant="secondary" size="sm" aria-label={buttonLabel}
-        className="geodraft-map-toolbar h-10 rounded-xl border-edge bg-panel shadow-lg">
+        className="geodraft-map-toolbar h-[26px] gap-1 rounded-md border-edge px-2 text-[10px] bg-panel shadow-lg">
         {icon}
         {label}
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={10} aria-hidden="true" />
       </Button>
     </PopoverTrigger>
     <PopoverContent align="end" sideOffset={6} aria-label={cardLabel} onCloseAutoFocus={onCloseAutoFocus}
-      className={cn(compact && 'tool-panel-compact', 'geodraft-map-toolbar max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border-edge bg-panel p-2 shadow-lg', className)}>
+      className={cn('map-card-compact geodraft-map-toolbar max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border-edge bg-panel p-2 shadow-lg', className)}>
       {children}
     </PopoverContent>
   </Popover>;

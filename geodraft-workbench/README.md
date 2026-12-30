@@ -15,6 +15,7 @@ The workflow has four steps and a report page, one tab each:
 The React app is organised by feature, not by MVC layer. Each feature module owns its components, state, hooks and library code, and exposes a small public API through its `index.ts`. Each component lives in its own folder (`Name/Name.tsx` plus `index.ts`).
 
 ```text
+shared/settings/  Which drafting tools are off: the request, the reply and the tools that always stay on
 shared/draft/     What the browser and the server both use for drafts: the document, the edit records and how to apply them
 src/
   app/            App shell: providers, theme, sidebar navigation, page header, tool panel, map workbench, footer, workflow-step hook
@@ -32,9 +33,10 @@ src/
     editor/       Editable road lines: pure document model, reducer, undo/redo, snapping index, map tools, handles, draft saving
     smart-drafting/  Drafting step: typed commands, snaps, geometry checks and suggested corrections (docs/smart-drafting)
     export/       Manual-draft export to the engine
+    admin/        Admin step: settings for everyone, one tab for each kind (drafting tools on or off)
 ```
 
-Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `smart-drafting` ← `export` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
+Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `smart-drafting` ← `export` and `admin` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
 
 Inside the editor, `map/` holds what every drag shares: `trackDrag` (one preview per frame, then a drop or a cancel), `DragPreview` (the canvas the moving lines are drawn on) and the stacking order of the editor's map layers. `lib/line-index.ts` finds the lines near a point and `lib/editing-scope.ts` picks the lines one drag can change. Use these for a new tool instead of searching or redrawing the whole drawing.
 
@@ -63,7 +65,9 @@ Both panels stay mounted and the inactive ones are hidden, and a folded `Section
 
 The whole tool column (this step's tabs and cards, the Edit and Export panels) is a quarter smaller than the portal's density. `ToolPanel` puts the `tool-panel-compact` class on its `<aside>`, and `src/styles/index.css` redefines Tailwind's `--spacing` (0.75x), the `--text-*` sizes (about 0.87x, so type stays readable) and the radii for everything inside it. Every box, gap and control height follows, so the next control added needs no sizes of its own. Two rules keep that working: use theme sizes (`text-xs`, `text-2xs`, `text-label`) rather than an arbitrary `text-[13px]`, which would not scale, and expect Radix popovers and tooltips to keep the full size, because they render in a portal outside the column. The tab bar pins its own spacing unit so it stays at its compact size. To change the density, change those variables in one place.
 
-The footer is the portal's `AppFooter`: a 32px bar under the sidebar and the page with "Design & Developed by Integer" on the right. Its left slot is filled through `FooterActions`, which renders its children into the footer from anywhere in the React tree (the portal does the same for its Issues and Tour menus). The workbench puts the open run's state there (`FooterRunStatus`).
+`AppFooter` shows "Design & Developed by Integer" for three seconds when the app opens and is then removed. It lies over the page, so it never takes space. The state of the open run is in the page header.
+
+On the Drafting step the command line and the status lie on the lower edge of the map, see-through, and take no space from it (`DraftingFrame`). Messages appear above the command line and go after 5 seconds, errors after 10; `F2` shows the whole history. The class `drafting-map` sets `--map-inset-bottom`, and everything the map itself puts at its lower edge (attribution, Street View button, notices, grid values) moves up by that much. Use the variable for anything new placed there.
 
 ### Field measurements
 
@@ -123,6 +127,29 @@ Each draft is one file, `<run id>.jsonl`, in `automation_tool/output/geodraft_dr
 
 Why editing and saving work this way, with measurements and known limits: [docs/stage-1-report.md](docs/stage-1-report.md).
 
+### Admin settings
+
+The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
+
+By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo and save are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
+
+The road editing tools are the Edit step's own (`RoadEditingTools` and `EditorLayer`), shown on the Drafting step as well. Admin lists them under **Draw**, and their switches apply to Drafting only. There are no other commands for drawing lines. On the Drafting step they have the map's clicks and keys until a command starts, and get them back when it ends (`useRoadToolsActive`).
+
+On the Drafting step the road tools are at the start of the toolbar above the map (`DraftingToolbar`), and the card in the left column appears only for a selected line or a tool's own controls. On the Edit step the card holds the tools too. It shows icons only (`IconButton`), so it stays small. Each button must have a `label`, which is its accessible name. There are no tooltips on the card, because they cover the map and the tools: the line under the icons names the button under the pointer, and otherwise the tool in use (`HoveredName`). The actions for a selected line appear only when one is selected. On the Drafting step the same column holds the inspector (`Inspector`) as tabs: Properties, Layers, Checks, References and Verify. LAYER (`LA`) or its toolbar button opens the Layers tab, and again goes back to the tab before it. There is no panel right of the map. The Edit and Drafting steps open with a narrower tool column (`TOOLS_WIDTH`) than the other steps, and the browser remembers its dragged width separately.
+
+**Corner curves.** A selected curve has three green squares. The middle one changes the bend, the ones left and right of it shape each side (`shaped-curve.ts`). A shaped curve is stored as true arcs that meet without a kink, so it stays arcs in the DXF. Typing a radius makes it one arc again.
+
+**BOC to ROW.** For a corner or cul-de-sac the tool finds the ROW line beside each straight approach, trims both to the curve and joins them at the gap they already have (`row-around-curve.ts`). When the two roads have different gaps, the gap changes smoothly along the curve. An exact offset has a sharp corner where a BOC bend is tighter than the gap. It stays, because the gap is a measurement and a rounded corner would lie further out. A ROW that misses the gap by more than 0.01 ft is refused. A ROW line that goes on past the corner is split there and keeps its other part. Another ROW line that met the corner is shortened or lengthened along its own direction to the new curve. Before a BOC is picked, the tool offers **Apply to all BOC curves**, which does this for every corner and cul-de-sac as one step (`row-for-all-curves.ts`).
+
+**Detect BOC edits for ROW** is a switch in the Edit and Drafting column, on unless it was switched off in this browser. After a BOC corner or cul-de-sac edit it draws the ROW that would follow in cyan and asks. *Update ROW* applies it as one step, *Not now* leaves it until that curve is edited again. Nothing changes without an answer. Each road keeps its own gap, measured between its straight BOC and ROW lines. An edit that bends or moves a straight BOC line itself is not followed.
+
+- `GET /api/settings/drafting-tools` returns what was chosen, such as `{ "tools": { "TRIM": true } }`. A tool that is not listed has its default.
+- `POST /api/settings/drafting-tools` takes `{ "changes": { "TRIM": false, "MOVE": true } }`, changes only those tools and returns every choice.
+
+The settings are in one SQLite file, `automation_tool/output/geodraft_settings.sqlite` (change it with `GEODRAFT_SETTINGS`). Each row of `tool_access` has a `scope`, which is always `all` today. When there are roles, a role is another scope.
+
+There is no sign-in yet: anyone who can open the workbench can open Admin. The switches decide what the workbench offers and are not a security limit, because the draft API does not know which tool made an edit.
+
 ## Develop together
 
 From this folder, run:
@@ -149,7 +176,7 @@ Browser / WebView → HTTPS ingress
 1. **Web:** Run `pnpm install`, `pnpm build:wasm`, and `pnpm build:web`. Publish the contents of `dist/` at the root of a static site. Serve `.wasm` as `application/wasm`. The browser uses relative `/api` URLs, so the same build can move between environments.
 2. **API:** Deploy the workbench source with Node 24+, run `pnpm install --prod` and `pnpm start:api`. API-only mode works without `dist/`. Run `pnpm check:api` in CI after a full `pnpm install`. The service provides `/health` internally.
 3. **Ingress:** Route `/api/*` to Fastify while keeping the path and original `Host` header. Route web files to the static host. Use one public HTTPS origin, such as `https://geodraft.example.com`, and set `GEODRAFT_WEB_ORIGIN` to that value for Fastify.
-4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ. Set `GEODRAFT_DRAFTS` to a folder Fastify can write to and that you back up: it holds the engineers' edits. Run one Fastify process per drafts folder.
+4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ. Set `GEODRAFT_DRAFTS` to a folder Fastify can write to and that you back up: it holds the engineers' edits. Run one Fastify process per drafts folder. Set `GEODRAFT_SETTINGS` to the SQLite file for the [admin settings](#admin-settings), on a disk that is kept and backed up.
 
 Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (default `127.0.0.1:4173`). Set the host to the private service interface if ingress runs on a different machine. Put shared internal deployments behind authenticated ingress. Per-job authorization and durable run orchestration are still pending.
 
@@ -158,6 +185,8 @@ Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (defau
 Start the Python engine with `pnpm dev:engine` in one terminal. In another, run `pnpm build` and `pnpm start`, then open http://127.0.0.1:4173. Fastify serves both the compiled web files and the API in this mode.
 
 Upload a WGS84 GeoJSON boundary or draw one on the map, set the AutoCAD coordinate system and units, then run Stage 1. Or enter a completed run ID.
+
+Under every basemap lies the drawing area (`CadBaseLayer`): a grid at round X and Y of the open run, with the values along the edges and the axes in the corner. Choose **XY grid** in the map options to work on it without a map. It also shows by itself where tiles cannot be loaded. Without a run it shows longitude and latitude, because X and Y come from the run. GRID and SNAP use the same X and Y. Grid lines are drawn as whole screen pixels (`pixelRuns`), so they stay sharp although the axes are turned a little; the size of a square is written in the corner.
 
 The Satellite basemap uses Esri World Imagery by default. Check that its terms cover your use, or set `VITE_SATELLITE_TILE_URL` (and `VITE_SATELLITE_ATTRIBUTION`) at build time to use a licensed provider.
 

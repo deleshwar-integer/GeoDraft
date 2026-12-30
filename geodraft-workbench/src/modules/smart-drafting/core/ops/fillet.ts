@@ -110,6 +110,12 @@ export function applyCut(path: Path, index: number, cut: Cut): Path {
     ? [...path.els.slice(0, index), subElement(el, 0, cut.at)] : [subElement(el, cut.at, 1), ...path.els.slice(index + 1)] };
 }
 
+/** How much of a path a cut takes away, in metres. */
+export function removedLength(path: Path, index: number, { at, keep }: Cut): number {
+  const rest = keep === 'start' ? path.els.slice(index + 1) : path.els.slice(0, index);
+  return rest.reduce((total, el) => total + elementLength(el), Math.max(0, keep === 'start' ? 1 - at : at) * elementLength(path.els[index]));
+}
+
 /** How a picked piece of a path may be filleted. Only the outermost pieces of an open path can be extended. */
 export const filletSide = (path: Path, index: number, pick: Vec): FilletSide => ({
   el: path.els[index], pick, canExtendStart: !path.closed && index === 0, canExtendEnd: !path.closed && index === path.els.length - 1,

@@ -1,4 +1,5 @@
-import { CheckboxField, Spinner } from '../../../../shared/ui';
+import { Pencil } from 'lucide-react';
+import { CheckboxField, Spinner, Tooltip } from '../../../../shared/ui';
 import { layerKey, layerStyle } from '../../lib/layer-catalog';
 import type { LayerState } from '../../state/LayersProvider';
 
@@ -19,9 +20,10 @@ export function LayerToggle({ layer, editable, onToggle }: LayerToggleProps) {
       </CheckboxField>
       <span className="flex items-center gap-1.5">
         {loading && <Spinner label={`Loading ${entry.label}`} />}
-        {editable && <span className="rounded-full border border-edge px-1.5 text-[0.65rem] uppercase tracking-wide text-muted">editable</span>}
+        {editable && <Tooltip content="Editable" side="left"><span role="img" aria-label="Editable" className="text-muted"><Pencil size={10} aria-hidden="true" /></span></Tooltip>}
       </span>
     </div>
+    {layerKey(entry.name) === 'parcel_original' && <p className="pl-6 text-xs text-muted">Read-only reference. Check to compare dashed magenta original edges with ROW and cleaned parcel lines.</p>}
     {empty && <p className="pl-6 text-xs text-muted">Nothing in this run.</p>}
     {error && <p className="pl-6 text-xs text-danger">{error}</p>}
   </div>;

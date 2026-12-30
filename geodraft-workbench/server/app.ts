@@ -18,6 +18,8 @@ import { registerRunController } from './modules/runs/run-controller.ts';
 import { HttpSatelliteEngine } from './modules/satellite/http-satellite-engine.ts';
 import { registerSatelliteController } from './modules/satellite/satellite-controller.ts';
 import { HttpSmartDraftingEngine } from './modules/smart-drafting/http-smart-drafting-engine.ts';
+import { SqliteToolAccess } from './modules/settings/sqlite-tool-access.ts';
+import { registerToolAccessController } from './modules/settings/tool-access-controller.ts';
 import { registerSmartDraftingController } from './modules/smart-drafting/smart-drafting-controller.ts';
 import { registerWorkbenchView } from './modules/workbench/workbench-view.ts';
 
@@ -38,6 +40,9 @@ export async function createApp(config: ServerConfig) {
   const artifacts = new FileRunArtifacts(config.runsDirectory);
   registerRunController(app, { engine: new HttpRunEngine(engine), artifacts });
   registerDraftController(app, { drafts: new FileDraftStore(config.draftsDirectory, artifacts) });
+  const tools = new SqliteToolAccess(config.settingsFile);
+  app.addHook('onClose', async () => tools.close());
+  registerToolAccessController(app, { tools });
   registerCrsController(app, { engine: new HttpCrsEngine(engine) });
   registerBoundaryController(app, { engine: new HttpBoundaryEngine(engine) });
   await registerPlatController(app, { engine: new HttpPlatEngine(engine) });

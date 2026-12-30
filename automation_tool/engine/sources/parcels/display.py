@@ -1,19 +1,110 @@
 """Clip original parcel edges to the DA without inventing property edges at the cut."""
+from functools import lru_cache
+from hashlib import sha256
 import json
+import os
+from pathlib import Path
 
 import geopandas as gpd
 from shapely.geometry import MultiLineString, Point
 from engine.sources.parcels.address import property_address
 
 
+def display_with_row(frame, boundary, folder=None):
+    drawing = parcel_lines(frame, boundary)
+    if folder is None or not (folder / "plat_row_edges.geojson").is_file():
+        return drawing, {"status": "unavailable", "reason": "No saved ROW context; source parcel preview retained."}
+    def read(name):
+        path = folder / name
+        features = json.loads(path.read_text(encoding="utf-8"))["features"] if path.is_file() else []
+        return gpd.GeoDataFrame.from_features(features, crs=4326) if features else gpd.GeoDataFrame(geometry=[], crs=4326)
+    row = read("plat_row_edges.geojson")
+    roads = read("plat_boc_centerlines.geojson")
+    if roads.empty: roads = read("road_centerlines.geojson")  # Same rule as the pipeline, so saved and shown agree.
+    from engine.sources.parcels.frontage import align_frontages
+    return align_frontages(drawing, row, boundary, source_parcels=frame, road_centerlines=roads)
+
+
 def saved_parcel_lines(folder, boundary):
-    """The parcel lines of a saved run inside ``boundary``, from the original outlines when the run kept them."""
+    """Rebuild displayed parcel edges from preserved source and current saved ROW."""
     source = folder / "parcel_source.geojson"
-    if not source.is_file():
-        source = folder / "parcels.geojson"
+    if not source.is_file(): source = folder / "parcels.geojson"
     features = json.loads(source.read_text(encoding="utf-8"))["features"]
-    return parcel_lines(gpd.GeoDataFrame.from_features(features, crs=4326) if features
-                        else gpd.GeoDataFrame(geometry=[], crs=4326), boundary)
+    frame = gpd.GeoDataFrame.from_features(features, crs=4326) if features else gpd.GeoDataFrame(geometry=[], crs=4326)
+    return display_with_row(frame, boundary, folder)[0]
+
+
+# The files the displayed parcel lines are built from. A change to any of them makes the cached display stale.
+DISPLAY_INPUTS = ("boundary.geojson", "parcel_source.geojson", "parcels.geojson", "plat_row_edges.geojson",
+                  "plat_boc_centerlines.geojson", "road_centerlines.geojson")
+DISPLAY_CACHE, DISPLAY_KEY = "parcel_display.geojson", "parcel_display.key"
+
+
+@lru_cache(maxsize=1)
+def logic_version():
+    """A fingerprint of the parcel display and ROW cleanup code, so a cached display is rebuilt after either changes."""
+    here = Path(__file__)
+    return sha256(b"".join(path.read_bytes() for path in (here, here.with_name("frontage.py")))).hexdigest()[:16]
+
+
+def _input_key(folder):
+    parts = [logic_version()]
+    for name in DISPLAY_INPUTS:
+        path = folder / name
+        stat = path.stat() if path.is_file() else None
+        parts.append(f"{name}:{stat.st_size}:{stat.st_mtime_ns}" if stat else f"{name}:-")
+    return sha256("|".join(parts).encode()).hexdigest()
+
+
+def _write_atomic(path, data):
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temporary.write_bytes(data)
+    os.replace(temporary, path)
+
+
+def cached_parcel_display(folder):
+    """GeoJSON bytes of a saved run's displayed parcel lines, trimmed at ROW at most once per inputs and logic.
+
+    A run written by the current cleanup code already saved exactly these lines as parcels.geojson, so they are
+    served as they are. Older runs, or runs made before the cleanup code changed, are rebuilt once and cached.
+    """
+    folder = Path(folder)
+    saved = folder / "parcels.geojson"
+    try:
+        recorded = json.loads((folder / "report.json").read_text(encoding="utf-8")).get("parcel_display", {})
+    except (OSError, ValueError, AttributeError):
+        recorded = {}
+    if (recorded.get("logic_version") == logic_version() and saved.is_file()
+            and (folder / "parcel_source.geojson").is_file()):
+        return saved.read_bytes()
+    key = _input_key(folder)
+    cache, stamp = folder / DISPLAY_CACHE, folder / DISPLAY_KEY
+    try:
+        if stamp.read_text(encoding="utf-8") == key:
+            return cache.read_bytes()
+    except OSError:
+        pass
+    from engine.sources.parcels.service import query_boundary
+    boundary = query_boundary(json.loads((folder / "boundary.geojson").read_text(encoding="utf-8")))
+    data = saved_parcel_lines(folder, boundary).to_json(drop_id=True, na="null").encode()
+    try:
+        _write_atomic(cache, data)
+        _write_atomic(stamp, key.encode())
+    except OSError:
+        pass  # A read-only run folder still gets its lines, only without the cache.
+    return data
+
+
+def preview_parcel_lines(frame, boundary, data):
+    import re
+    from engine.common.paths import PROJECT_ROOT
+    key = data.get("context_run")
+    folder = None
+    if key is not None:
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise ValueError("Invalid saved run for parcel ROW preview.")
+        folder = PROJECT_ROOT / "output" / "web_runs" / key
+    return display_with_row(frame, boundary, folder)
 
 
 def parcel_lines(frame, boundary):

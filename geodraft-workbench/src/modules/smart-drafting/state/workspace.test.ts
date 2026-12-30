@@ -7,19 +7,19 @@ import { testWorkspace } from './test-workspace';
 const BUILDING = 'engineering_buildings:1';
 
 describe('drafting workspace', () => {
-  it('stores a drawn line in the editor\'s document as one undo step with a readable tag', () => {
+  it('stores a copied line in the editor\'s document as one undo step with a readable tag', () => {
     const t = testWorkspace(), before = t.doc();
-    t.type('L'); t.click([0, 50], [30, 50]); t.type('');
+    t.type('CO'); t.click([25, 0]); t.type(''); t.click([0, 0], [0, 50]); t.type('');
     const id = t.doc().order.at(-1)!;
-    expect(t.doc().lines[id]).toMatchObject({ layer: 'observed_road_edges', manual: true });
-    expect(t.metres(id)).toEqual([[0, 50], [30, 50]]);
-    expect(t.state().past.at(-1)).toMatchObject({ operation: 'commit-document', tag: '1 line drawn · LINE, checks passed' });
+    expect(t.doc().lines[id]).toMatchObject({ layer: 'road_left_edges', manual: true });
+    expect(t.metres(id)).toEqual([[0, 50], [50, 50], [100, 50]]);
+    expect(t.state().past.at(-1)).toMatchObject({ operation: 'commit-document', tag: '1 line copied · COPY, checks passed' });
     expect(t.doc().lines[t.first]).toBe(before.lines[t.first]);
     t.type('U');
-    expect(t.last()).toBe('Undone: 1 line drawn');
+    expect(t.last()).toBe('Undone: 1 line copied');
     expect(t.doc().order).toEqual(before.order);
     t.type('REDO');
-    expect(t.metres(id)).toEqual([[0, 50], [30, 50]]);
+    expect(t.metres(id)).toEqual([[0, 50], [50, 50], [100, 50]]);
   });
 
   it('changes one vertex and keeps every other coordinate exactly', () => {
@@ -79,7 +79,7 @@ describe('drafting workspace', () => {
 
   it('writes a journal that builds the same drawing again', () => {
     const t = testWorkspace(), opened = t.doc();
-    t.type('L'); t.click([0, 50], [30, 50]); t.type('');
+    t.type('CO'); t.click([25, 0]); t.type(''); t.click([0, 0], [0, 50]); t.type('');
     t.type('M'); t.click([24, 20]); t.type(''); t.click([0, 0], [5, 0]);
     t.type('E'); t.click([64, 20]); t.type('');
     const again = applyTransactions(opened, t.state().past);

@@ -1,8 +1,9 @@
 import type { Pick } from '../drawing';
-import { line, node, subElement, type Element } from '../geometry/element';
+import { line, node, pointAt, subElement, type Element } from '../geometry/element';
 import { pathOf, type Path } from '../geometry/path';
+import { dist } from '../geometry/vec';
 import {
-  applyCut, chamferCorner, filletAll, filletCorner, filletSide, isCorner, largestRadius, solveChamfer, solveFillet, type Cut, type FilletSide,
+  applyCut, chamferCorner, filletAll, filletCorner, filletSide, isCorner, largestRadius, removedLength, solveChamfer, solveFillet, type Cut, type FilletSide,
 } from '../ops/fillet';
 import { fail, ok, type Result } from '../ops/result';
 import type { Change, EditPlan } from '../rules/plan';
@@ -11,6 +12,15 @@ import { askLength, askObject, drafted, option, previewPlan, propose, type Comma
 /** A bend or bevel that goes between two pieces, and where each piece now ends. */
 interface Corner { piece: Element | null; first: Cut; second: Cut }
 type Solve = (a: FilletSide, b: FilletSide) => Result<Corner>;
+
+/** An end that runs past the corner by more than this (20 ft) is not left over from drawing: the road goes on there. */
+const LONGEST_STUB_M = 6.096;
+
+/** Whether trimming would take away a line that goes on past the corner, as the main road does at a T junction. */
+function runsOn({ entity, el }: Pick, cut: Cut, corner: Cut | null): boolean {
+  const piece = entity.path.els[el], toCorner = corner ? dist(pointAt(piece, cut.at), pointAt(piece, corner.at)) : 0;
+  return removedLength(entity.path, el, cut) - toCorner > LONGEST_STUB_M;
+}
 
 /** A size in the middle of a sentence. The unit keeps its capitals. */
 const inner = (size: string) => size.charAt(0).toLowerCase() + size.slice(1);
@@ -30,10 +40,13 @@ function cornerWithin(path: Path, i: number, k: number, solve: Solve): Result<Pa
   return ok(pathOf([...path.els.slice(0, from), left, ...(piece ? [piece] : []), right, ...path.els.slice(to + 1)], path.closed));
 }
 
+/** `note` tells which lines were left whole. */
+type CornerPlan = { edit: EditPlan; note: string };
+
 function planCorner(ctx: CommandContext, operation: string, label: string, a: Pick, b: Pick, trim: boolean, solve: Solve,
-  wrapped: (path: Path, index: number) => Result<Path>): Result<EditPlan> {
+  wrapped: (path: Path, index: number) => Result<Path>): Result<CornerPlan> {
   const params = { picks: [a.entity.id, b.entity.id], trim };
-  const plan = (changes: Change[]): Result<EditPlan> => ok({ operation, label, changes, params });
+  const plan = (changes: Change[], note = ''): Result<CornerPlan> => ok({ edit: { operation, label, changes, params }, note });
   if (a.entity.id === b.entity.id && trim) {
     if (a.el === b.el) return fail('Pick two different pieces of the line.');
     const { path } = a.entity, last = path.els.length - 1;
@@ -41,16 +54,18 @@ function planCorner(ctx: CommandContext, operation: string, label: string, a: Pi
     const next = around ? wrapped(path, last) : cornerWithin(path, a.el, b.el, solve);
     return next.ok ? plan([{ type: 'set', id: a.entity.id, path: next.value }]) : next;
   }
-  const solved = solve(filletSide(a.entity.path, a.el, a.p), filletSide(b.entity.path, b.el, b.p));
+  const sides = [filletSide(a.entity.path, a.el, a.p), filletSide(b.entity.path, b.el, b.p)] as const, solved = solve(...sides);
   if (!solved.ok) return solved;
   if (trim && (a.entity.path.closed || b.entity.path.closed)) return fail('Trimming would open a closed outline. Turn Trim off to add only the new piece.');
-  const { piece, first, second } = solved.value;
+  const { piece, first, second } = solved.value, corner = solveFillet(...sides, 0);
+  const cuts = trim ? [{ pick: a, cut: first, corner: corner.ok ? corner.value.first : null }, { pick: b, cut: second, corner: corner.ok ? corner.value.second : null }] : [];
+  const trimmed = cuts.filter(item => !runsOn(item.pick, item.cut, item.corner)), whole = cuts.length - trimmed.length;
   // Lines on one layer get the new piece on that layer. Otherwise it goes to the current layer.
   const layer = a.entity.layer === b.entity.layer ? a.entity.layer : ctx.layer;
   return plan([
-    ...(trim ? [{ type: 'set', id: a.entity.id, path: applyCut(a.entity.path, a.el, first) }, { type: 'set', id: b.entity.id, path: applyCut(b.entity.path, b.el, second) }] as Change[] : []),
+    ...trimmed.map(({ pick: { entity, el }, cut }): Change => ({ type: 'set', id: entity.id, path: applyCut(entity.path, el, cut) })),
     ...(piece ? [{ type: 'add', layer, path: { els: [piece], closed: false }, properties: drafted(operation) }] as Change[] : []),
-  ]);
+  ], whole === 2 ? 'Both lines go on past the corner and stay whole.' : whole ? 'The line that goes on past the corner stays whole.' : '');
 }
 
 /** Shared by FILLET and CHAMFER: options, first object, second object with a live preview, then confirm. */
@@ -97,14 +112,14 @@ function* cornerCommand(ctx: CommandContext, kind: {
         preview: cursor => {
           const plan = cursor?.pick && !(cursor.pick.entity.id === a.entity.id && cursor.pick.el === a.el) ? planned(cursor.pick) : null;
           const chosen: Preview = { paths: [{ path: { els: [a.entity.path.els[a.el]], closed: false }, style: 'highlight' }] };
-          return plan?.ok ? { ...previewPlan(ctx.drawing, plan.value) } : chosen;
+          return plan?.ok ? { ...previewPlan(ctx.drawing, plan.value.edit) } : chosen;
         },
       });
       if (!answer) return;
       if (!('entity' in answer)) { yield* kind.set(answer.key); continue; }
       const plan = planned(answer);
       if (plan.ok) {
-        yield* propose(ctx, plan.value);
+        yield* propose(ctx, plan.value.edit, plan.value.note);
         break;
       }
       ctx.say([plan.reason, kind.hint?.(a, answer)].filter(Boolean).join(' '), 'error');

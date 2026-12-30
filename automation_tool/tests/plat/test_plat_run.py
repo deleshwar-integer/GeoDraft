@@ -61,6 +61,11 @@ def test_plat_source_is_exported_through_the_combined_run(monkeypatch, tmp_path,
     for kind in ("ROW", "BOC", "EOC"):
         polylines = cad.modelspace().query(f'LWPOLYLINE[layer=="PLAT_{kind}"]')
         assert len(polylines) == 2
+        inline_name = 'EOP' if kind == 'EOC' else kind
+        assert cad.layers.get(f'PLAT_{kind}').dxf.linetype == f'{inline_name}_INLINE'
+        pattern = cad.linetypes.get(f'{inline_name}_INLINE')
+        assert pattern.pattern_tags.tags.get_first_value(9) == inline_name
+        assert all(edge.dxf.flags & 128 for edge in polylines)
         assert min(max(p[1] for p in edge.get_points("xy")) - min(p[1] for p in edge.get_points("xy"))
                    for edge in polylines) > 100
         assert f"{kind} from plat survey" in preview

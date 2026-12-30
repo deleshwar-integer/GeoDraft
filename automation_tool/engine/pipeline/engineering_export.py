@@ -26,13 +26,20 @@ def save_engineering(staging, roads, buildings, boundary, report, options, proje
         source_coverage=report["source_coverage"], geometry_cache=cache, base_lines=base_lines,
     )
     if plat := (options or {}).get("plat_inputs"):
+        parcel_file = next((staging / name for name in ("parcel_source.geojson", "parcels.geojson")
+                            if (staging / name).is_file()), None)
+        parcel_features = json.loads(parcel_file.read_text(encoding="utf-8"))["features"] if parcel_file else []
+        parcel_frame = gpd.GeoDataFrame.from_features(parcel_features, crs=4326) if parcel_features else None
         preview, coverage = build_plat_run_layers(
             plat, roads, boundary, report["metric_crs"],
             report.get("data_source", "extracted centerlines"),
             alignment_controls=(options or {}).get("boc_alignment_controls"),
             alignment_shifts=(options or {}).get("boc_fixed_shifts"),
             alignment_profiles=(options or {}).get("boc_reference_profiles"),
+            parcels=parcel_frame,
         )
+        if "parcel_row_shift" in coverage:
+            report["parcel_row_shift"] = coverage.pop("parcel_row_shift")
         if "boc_alignment" in coverage:
             report["boc_alignment"] = coverage.pop("boc_alignment")
             report["boc_parent_run"] = options.get("boc_parent_run")
@@ -75,7 +82,26 @@ def save_engineering(staging, roads, buildings, boundary, report, options, proje
         source_frame = (gpd.GeoDataFrame.from_features(features, crs=4326) if features
                         else gpd.GeoDataFrame(geometry=[], crs=4326))
         layers["parcels"] = parcel_lines(source_frame, boundary)
+        export_geojson(staging / "parcel_original.geojson", layers["parcels"])
+        if layers["parcels"].empty:
+            report["parcel_row_alignment"] = {
+                "status": "normal_without_parcels", "aligned_frontages": 0,
+                "reason": "No parcel edges available. Standard ROW, BOC, EOC and measurements retained; parcel alignment skipped."}
+        else:
+            from engine.sources.parcels.frontage import align_frontages
+            # Same centerline rule as the saved-run display, so the parcels saved here are exactly what it shows.
+            centerlines = layers.get("plat_boc_centerlines")
+            if centerlines is None or centerlines.empty:
+                centerlines = layers.get("road_centerlines")
+            layers["parcels"], report["parcel_row_alignment"] = align_frontages(
+                layers["parcels"], layers.get("plat_row_edges"), boundary,
+                source_parcels=source_frame, road_centerlines=centerlines)
+            if report["parcel_row_alignment"]["status"] != "review_required":
+                report["warnings"].append("Parcel/ROW alignment: " + report["parcel_row_alignment"].get("reason", "No clear frontage match; original edges retained."))
         report.get("parcels", report.get("regrid", {}))["displayed_boundary_count"] = len(layers["parcels"])
+        from engine.sources.parcels.display import logic_version
+        # Lets the workbench serve parcels.geojson as saved instead of trimming the parcels again on every open.
+        report["parcel_display"] = {"logic_version": logic_version()}
     metadata = save_cad_export(staging, {**layers, "boundary": boundary}, projection)
     write_json(staging / "engineering_options.json", options or {})
     report["cad_base_point"] = metadata["base_point"]

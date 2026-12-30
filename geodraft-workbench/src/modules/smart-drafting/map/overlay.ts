@@ -5,7 +5,7 @@ const ZOOM_TRANSITION = 'transform 0.25s cubic-bezier(0, 0, 0.25, 1)';
 
 /** A canvas over the whole map that takes no clicks. It is drawn again when the map moves, or when asked to. */
 export class CanvasOverlay {
-  private readonly canvas = document.createElement('canvas');
+  readonly canvas = document.createElement('canvas');
   private frame = 0;
 
   constructor(private readonly map: L.Map, zIndex: number, private readonly paint: (brush: CanvasRenderingContext2D) => void) {
@@ -26,7 +26,8 @@ export class CanvasOverlay {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
-      Object.assign(this.canvas.style, { width: `${x}px`, height: `${y}px` });
+      // From the whole number of pixels, or the browser would stretch the picture a little and blur it.
+      Object.assign(this.canvas.style, { width: `${width / scale}px`, height: `${height / scale}px` });
     }
     this.canvas.style.transition = '';
     this.canvas.style.transform = '';

@@ -110,3 +110,13 @@ All CAD exports are marked preliminary.
 The review directory contains plat_records.json, field_observations.json,
 comparison.json, validation.json and map.geojson. Inspect unmatched and
 unassigned records and all QC flags before relying on a drawing.
+
+## Parcel-aligned corridor
+
+Parcels come from surveyed coordinates and are treated as correct. When a run has parcels, each road's whole plat
+corridor (ROW, BOC, EOC, BOC centerline, BOC midpoints and width dimensions) is moved by one rigid shift and small
+rotation so its ROW lands on the parcel frontage line, before junction cleanup and corner arcs. A rigid move keeps
+every width and length, so imported measurements are unchanged. A road is left in place when its parcels are too
+far (more than 6 m), the move would exceed 4 m or 1 degree, or no rigid move improves the fit (parcels and ROW of
+different widths). The result per road is saved as `parcel_row_shift` in the run report. The parcel cleanup then
+runs against the moved ROW. [Corridor shift](../engine/plat/parcel_shift.py)

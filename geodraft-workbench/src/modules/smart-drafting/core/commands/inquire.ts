@@ -2,8 +2,7 @@ import { unionBox } from '../drawing';
 import { pathFromNodes, pathFromPoints, pathLength, pathOf, signedArea, type Path } from '../geometry/path';
 import { line, node, type Node } from '../geometry/element';
 import { formatAngle } from '../geo/units';
-import { angleOf, dist, lerp, sub, type Vec } from '../geometry/vec';
-import { dimensionLine } from './draw';
+import { add, angleOf, dist, dot, lerp, mul, perp, sub, type Vec } from '../geometry/vec';
 import { apply, askObject, askObjects, drafted, option, type CommandContext, type Input, type Prompt, type Run } from './prompt';
 
 const two = (a: Vec, b: Vec): Path => pathOf([line(node(a), node(b))]);
@@ -67,6 +66,12 @@ export function* identify(ctx: CommandContext): Run {
 }
 
 export const DIMENSION_LAYER = 'drafted_dimensions';
+
+/** Corner points of a dimension: the measured points, and the same points moved out to the dimension line. */
+function dimensionLine(a: Vec, b: Vec, through: Vec): [Vec, Vec] {
+  const along = mul(sub(b, a), 1 / dist(a, b)), out = mul(perp(along), dot(sub(through, a), perp(along)));
+  return [add(a, out), add(b, out)];
+}
 
 export function* alignedDimension(ctx: CommandContext): Run {
   const first = yield { state: 'first-origin', text: 'Specify first extension line origin, or Enter to select an object', accepts: ['point'] };
@@ -132,6 +137,7 @@ export function* zoom(ctx: CommandContext): Run {
 }
 
 export function* regenerate(ctx: CommandContext): Run { ctx.host.regenerate(); ctx.say('Display refreshed.'); }
+export function* layers(ctx: CommandContext): Run { ctx.say(ctx.host.toggleLayers() ? 'Layers shown.' : 'Layers hidden.'); }
 export function* undo(ctx: CommandContext): Run { const label = ctx.host.undo(); ctx.say(label ? `Undone: ${label}` : 'Nothing to undo.'); }
 export function* redo(ctx: CommandContext): Run { const label = ctx.host.redo(); ctx.say(label ? `Redone: ${label}` : 'Nothing to redo.'); }
 export function* save(ctx: CommandContext): Run { ctx.say(ctx.host.save() ? 'Edits saved.' : 'There is nothing new to save.'); }

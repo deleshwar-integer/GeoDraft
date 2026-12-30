@@ -182,7 +182,7 @@ export function* snapVertices(ctx: CommandContext): Run {
   const picks = selectedVertices(ctx);
   while (!picks.length) {
     const input: Input = yield {
-      state: 'select-vertices', text: 'Select the vertices to correct with a window, or pick one', accepts: ['objects'], accept: entity => ctx.editable(entity),
+      state: 'select-vertices', text: 'Select the vertices to correct with a window, or click one', accepts: ['objects'], vertices: true, accept: entity => ctx.editable(entity),
     };
     if (input.kind === 'enter') return;
     if (input.kind !== 'objects') continue;
@@ -192,6 +192,7 @@ export function* snapVertices(ctx: CommandContext): Run {
         if (!box || (p[0] >= box.minX && p[0] <= box.maxX && p[1] >= box.minY && p[1] <= box.maxY)) picks.push({ entity, index, p });
       });
     }
+    if (!picks.length) ctx.say('No vertex in this window. Draw it around the end or the corner to correct.', 'error');
   }
   const moving = new Set(picks.map(pick => pick.entity.id));
   const kind = yield {

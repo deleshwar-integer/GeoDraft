@@ -43,3 +43,19 @@ Map and CAD parcel lines are now the original parcel edges intersected with the 
 Regrid `address` is the primary property/site street address and `saddno` is its address number. `parcelnumb` is the assessor/tax parcel identifier, not a house number. Public GIS sources use registered site-address mappings; owner mailing addresses are not substituted. Some parcels have no assigned street address, and one parcel can have multiple buildings or addresses. This integration shows the available primary site address, not a complete list of secondary unit addresses.
 
 Available house numbers appear on the map at zoom 17 and above, anchored inside the intersection of the parcel and DA. Click a parcel edge or number to see the property address, house number, parcel/tax ID and source. Missing values show as unavailable in the detail popup; no address number is invented from a parcel ID. The source log reports address and house-number coverage. Stage 1 saves these fields in GeoJSON and writes house-number TEXT entities on `PARCEL_ADDRESS_LABELS` in CAD. They are 5 m (16.4 ft) high, and smaller where the parcel is too narrow for that. Refresh parcel acquisition to enrich older runs that were saved without addresses.
+
+## Mandatory UI extraction and frontage review
+
+New UI extractions always request parcels, trying Regrid first and public GIS if Regrid cannot resolve the area. Preview source controls apply to preview only. Original acquired polygons and clipped original edges remain in parcel_source.geojson and parcel_original.geojson. Stage 1 constructs a separate ROW-aligned drawing where parcel edges are within 2 m and within 15 degrees of an existing plat ROW. Matched frontage is replaced by the corresponding ROW segment with short end connections. Long detours and ambiguous matches are rejected. Missing ROW retains the original parcel lines and records a review reason. ROW, road geometry, survey dimensions and source measurement values are never modified. Aligned CAD geometry is named PARCEL_ROW_REVIEW. It is drafting evidence for review, not a surveyed ownership boundary or proof of construction permission. Road geometry is not automatically shifted by this feature.
+
+### No-parcel fallback
+
+Parcel acquisition is a mandatory attempt for new UI extraction, not a requirement that a provider return data. If Regrid and public GIS are empty or unavailable, Stage 1 continues with the normal existing ROW/BOC/EOC and measurement placement. Parcel frontage alignment is explicitly skipped. The log and report identify normal_drawing_fallback and normal_without_parcels. No random offsets or replacement boundaries are generated.
+
+### Frontage suppression update
+
+The derived parcel drawing no longer copies ROW into the parcel layer. It removes road-facing source boundary segments and small connecting frontage stubs, and trims side edges at ROW where they extend toward the road. Original polygons and road centreline visibility distinguish frontage from side/rear boundaries; the road-facing search is bounded to 50 m from ROW. Without that context, only the existing close parallel match is suppressed. Original parcel reference geometry, ROW/BOC/EOC and measurement inputs remain unchanged. No-parcel/no-ROW behavior is unchanged. Regenerate Stage 1 for the updated derived drawing.
+
+### Compare original and cleaned frontage
+
+Layers includes **Original parcel lines - before ROW cleanup**, disabled by default and shown as dashed magenta when enabled. This is a read-only comparison layer, clipped to the DA from preserved original polygons. **Parcel lines - after ROW cleanup** remains the cleaned display. Toggle the original reference while keeping ROW on to assess the cleanup. Older runs with preserved source evidence also expose this reference without new extraction. Toggling visibility changes no geometry, measurements or CAD exports.

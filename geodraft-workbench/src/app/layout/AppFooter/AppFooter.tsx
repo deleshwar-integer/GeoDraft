@@ -1,18 +1,17 @@
-// Ported from the portal: web/src/components/AppFooter.tsx. The portal pins it to the viewport; here it is the
-// last row of the app shell, so the sidebar and the page both end above it and nothing scrolls under it.
+import { useEffect, useState } from 'react';
 
-/** Where FooterActions portals its controls: the left slot of the footer. */
-export const APP_FOOTER_ACTIONS_ID = 'app-footer-actions';
+/** Matches the length of the `footer-leave` animation in styles/index.css. */
+const SHOWN_MS = 3000;
 
-/**
- * Global footer. The left slot is empty until FooterActions fills it; the credit sits at the right.
- * Not overflow-hidden, so a menu opened from the slot can rise out of the footer.
- */
+/** The credit, seen for a moment when the app opens. It lies over the page and then goes, so it never takes space from the map. */
 export function AppFooter() {
-  return <footer className="flex h-[var(--app-footer-h)] shrink-0 items-center justify-between gap-4 border-t border-surface-200 bg-surface-0 px-4 text-xs text-surface-500 max-sm:pl-14">
-    <div id={APP_FOOTER_ACTIONS_ID} className="flex min-w-0 items-center gap-1" />
-    <span className="whitespace-nowrap pr-2">
-      Design &amp; Developed by <span className="font-semibold text-brand-600">Integer</span>
-    </span>
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(false), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!shown) return null;
+  return <footer className="app-footer pointer-events-none fixed inset-x-0 bottom-0 z-50 flex h-[var(--app-footer-h)] items-center justify-end border-t border-surface-200 bg-surface-0 px-6 text-xs text-surface-500">
+    <span>Design &amp; Developed by <span className="font-semibold text-brand-600">Integer</span></span>
   </footer>;
 }

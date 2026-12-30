@@ -14,10 +14,10 @@ from shapely.geometry import shape
 from engine.cad.drafting import fit_model_view, traces
 
 GROUPS = {
-    "parcels": ("Parcel boundaries", ("PARCEL_BOUNDARIES", "REGRID_PARCELS", "PARCEL_ADDRESS_LABELS")),
+    "parcels": ("Parcel boundaries", ("PARCEL_BOUNDARIES", "PARCEL_ROW_REVIEW", "REGRID_PARCELS", "PARCEL_ADDRESS_LABELS")),
     "plat_row_edges": ("ROW", ("PLAT_ROW",)),
     "plat_boc_edges": ("BOC", ("PLAT_BOC",)),
-    "plat_eoc_edges": ("EOC", ("PLAT_EOC",)),
+    "plat_eoc_edges": ("EOP", ("PLAT_EOC",)),
     "road_centerlines": ("Road centerlines (inner lines)", ("ROAD_CENTERLINES",)),
     "road_left_edges": ("Drafted left road edges", ("ROAD_LEFT_EDGES",)),
     "road_right_edges": ("Drafted right road edges", ("ROAD_RIGHT_EDGES",)),

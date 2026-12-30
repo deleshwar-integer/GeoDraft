@@ -58,18 +58,18 @@ export function MapToolbar({ basemap, onBasemapChange, expanded, onToggleExpande
 
   // Two columns: the menu is a small grid, not a tall list, so it keeps clear of the map.
   const gridClass = 'grid grid-cols-2 gap-1.5 border-t border-edge pt-2';
-  const itemClass = 'min-w-0 justify-start';
+  const itemClass = 'min-w-0 justify-start gap-1 px-1.5';
 
   return <>
-    <div className="absolute right-3 top-3 z-[1000] flex items-start gap-2">
+    <div className="absolute right-3 top-3 z-[1000] flex items-start gap-1.5">
       {layers && <MapCard open={openCard === 'layers'} onOpenChange={changeOpen('layers')}
-        label="Layers" icon={<ListChecks size={16} aria-hidden="true" />} cardLabel="Layers" compact className="grid w-[15.5rem] gap-1"
+        label="Layers" icon={<ListChecks size={11} aria-hidden="true" />} cardLabel="Layers" className="grid w-[11.5rem] gap-1"
         onCloseAutoFocus={keepFocusOnOpenCard}>
         {layers}
       </MapCard>}
       <MapCard open={optionsOpen} onOpenChange={changeOpen('options')}
-        label={BASEMAPS[basemap].label} icon={<Layers size={16} aria-hidden="true" />}
-        buttonLabel={`Map options, current basemap: ${BASEMAPS[basemap].label}`} cardLabel="Map options" className="grid w-80 gap-2"
+        label={BASEMAPS[basemap].label} icon={<Layers size={11} aria-hidden="true" />}
+        buttonLabel={`Map options, current basemap: ${BASEMAPS[basemap].label}`} cardLabel="Map options" className="grid w-[14rem] gap-2"
         onCloseAutoFocus={keepFocusOnOpenCard}>
         <CoordinateSearch hasPin={pin !== null} onFound={goTo} onClear={() => setPin(null)} />
         <div role="group" aria-label="Basemap" className={gridClass}>
@@ -77,21 +77,21 @@ export function MapToolbar({ basemap, onBasemapChange, expanded, onToggleExpande
             <Button key={id} variant="secondary" size="sm"
               className={`${itemClass} ${otherBasemaps.length === 1 ? 'col-span-2' : ''}`}
               onClick={() => { onBasemapChange(id); closeCard(); }}>
-              <Layers size={14} className="shrink-0" aria-hidden="true" /> <span className="truncate">{label}</span>
+              <Layers size={11} className="shrink-0" aria-hidden="true" /> <span className="truncate">{label}</span>
             </Button>)}
         </div>
         <div role="group" aria-label="Map view" className={gridClass}>
           <Button variant="ghost" size="sm" className={itemClass} disabled={!fitBounds}
             title="Zoom to the project boundary" onClick={() => { fit(); closeCard(); }}>
-            <Scan size={14} className="shrink-0" aria-hidden="true" /> <span className="truncate">Fit DA</span>
+            <Scan size={11} className="shrink-0" aria-hidden="true" /> <span className="truncate">Fit DA</span>
           </Button>
           <Button variant="ghost" size="sm" className={itemClass} onClick={() => { onToggleExpanded(); closeCard(); }}>
-            {expanded ? <Minimize size={14} className="shrink-0" aria-hidden="true" /> : <Maximize size={14} className="shrink-0" aria-hidden="true" />}
+            {expanded ? <Minimize size={11} className="shrink-0" aria-hidden="true" /> : <Maximize size={11} className="shrink-0" aria-hidden="true" />}
             <span className="truncate">{expanded ? 'Exit full map' : 'Full map'}</span>
           </Button>
           <Button variant="ghost" size="sm" className={`${itemClass} col-span-2`}
             onClick={() => { setMeasuring(true); closeCard(); }}>
-            <Ruler size={14} className="shrink-0" aria-hidden="true" /> Measure distance
+            <Ruler size={11} className="shrink-0" aria-hidden="true" /> Measure distance
           </Button>
         </div>
       </MapCard>

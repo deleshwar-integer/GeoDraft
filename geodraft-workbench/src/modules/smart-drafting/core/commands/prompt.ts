@@ -45,6 +45,8 @@ export interface Prompt {
   base?: Vec;
   /** Lines this prompt lets the user pick. */
   accept?(entity: Entity): boolean;
+  /** The prompt is for vertices: a click takes the nearest one, and a window works in both directions. */
+  vertices?: boolean;
   /** Pressing Enter or clicking anywhere accepts the plan being shown. */
   plan?: EditPlan;
   preview?(cursor: Cursor | null): Preview | null;
@@ -95,7 +97,6 @@ export interface CommandContext {
   /** Selected vertices per line. */
   readonly vertices: ReadonlyMap<string, ReadonlySet<number>>;
   select(ids: readonly string[], vertices?: ReadonlyMap<string, ReadonlySet<number>>): void;
-  readonly lastPoint: Node | null;
   readonly verifiedWidths: readonly VerifiedWidth[];
   /** Ask before a change is made. When off, the click that completes the command is the confirmation. */
   readonly confirmEdits: boolean;
@@ -118,6 +119,8 @@ export interface CommandContext {
     save(): boolean;
     zoom(target: ZoomTarget): void;
     regenerate(): void;
+    /** Open or close the list of layers. Returns whether it is open now. */
+    toggleLayers(): boolean;
     analyze(ids: readonly string[]): void;
   };
 }

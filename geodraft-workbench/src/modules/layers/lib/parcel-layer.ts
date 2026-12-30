@@ -18,6 +18,7 @@ function details(properties: Record<string, unknown> | null) {
     ['House number', value(props.house_number) || 'Not provided'],
     ['Parcel / tax ID', value(props.parcel_number) || 'Not provided'],
     ['Source', value(props.source) || 'Not provided'],
+    ['Drawing status', value(props.alignment_status) || 'Original source edges clipped to DA'],
   ]) {
     const term = document.createElement('dt');
     term.textContent = label;

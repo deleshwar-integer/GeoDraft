@@ -28,7 +28,7 @@ export function MapCanvas({ basemap, children, initialCenter, initialZoom, onBas
     if (!container.current) return;
     // Shift+drag is the editor's box selection, so Leaflet's box zoom stays off.
     const { center, zoom } = initialView.current;
-    const instance = L.map(container.current, { preferCanvas: true, boxZoom: false })
+    const instance = L.map(container.current, { preferCanvas: true, boxZoom: false, maxZoom: 24 })
       .setView(center ? [center[1], center[0]] : [28.632, 77.217], zoom ?? 12);
     const stopKeyboardPan = installSmoothKeyboardPan(instance);
     const resize = new ResizeObserver(() => instance.invalidateSize());
@@ -47,6 +47,12 @@ export function MapCanvas({ basemap, children, initialCenter, initialZoom, onBas
   useEffect(() => {
     if (!map) return;
     const { url, attribution, maxZoom, maxNativeZoom } = BASEMAPS[basemap];
+    if (url === null) {
+      displayed.current?.stopCredit?.();
+      displayed.current?.tiles.remove();
+      displayed.current = null;
+      return;
+    }
     const tiles = L.tileLayer(url, {
       attribution, maxZoom, maxNativeZoom,
       updateWhenIdle: true, updateWhenZooming: false,
@@ -85,7 +91,7 @@ export function MapCanvas({ basemap, children, initialCenter, initialZoom, onBas
         <Button size="sm" variant="secondary" onClick={() => setTileRetry(value => value + 1)}>Retry imagery</Button>
         {onBasemapChange && <Button size="sm" variant="secondary" onClick={() => onBasemapChange('satellite')}>Use Satellite</Button>}
       </div>}
-      className="absolute bottom-10 left-1/2 z-[1000] max-w-[90%] -translate-x-1/2 shadow-lg">
+      className="absolute bottom-[calc(2.5rem+var(--map-inset-bottom,0px))] left-1/2 z-[1000] max-w-[90%] -translate-x-1/2 shadow-lg">
       {GOOGLE_PROBLEMS[googleProblem]}
     </Notice>}
     {map && <MapContext.Provider value={map}>{children}</MapContext.Provider>}

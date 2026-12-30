@@ -14,10 +14,10 @@ export function RunForm() {
   const { boundary, basePoint, baseError } = useBoundary();
   const { selection, needsChoice } = useField();
   const { settings } = useCad();
-  const { busy, startExtraction, loadParcelPreview, clearParcelPreview } = useRun();
-  const [includeParcels, setIncludeParcels] = useState(false);
+  const { runId, busy, startExtraction, loadParcelPreview, clearParcelPreview } = useRun();
+  const [includeParcels, setIncludeParcels] = useState(true);
   const [parcelMode, setParcelMode] = useState<ParcelOptions['mode']>('auto');
-  const [allowRegrid, setAllowRegrid] = useState(false);
+  const [allowRegrid, setAllowRegrid] = useState(true);
   const [parcelUpload, setParcelUpload] = useState<unknown>();
   const [uploadError, setUploadError] = useState('');
   const [parcelRadius, setParcelRadius] = useState(500);
@@ -53,20 +53,20 @@ export function RunForm() {
   }
 
   return <div className="grid grid-cols-1 gap-3">
-    <CheckboxField checked={includeParcels} onCheckedChange={setIncludeParcels} disabled={busy}>
-      Include parcel boundaries
+    <CheckboxField checked={true} onCheckedChange={setIncludeParcels} disabled={true}>
+      Parcel boundaries included in every extraction
     </CheckboxField>
     {includeParcels && <>
-      <Field label="Parcel source">
+      <Field label="Preview source">
         <SelectField value={parcelMode} disabled={busy} onChange={event => setParcelMode(event.target.value as ParcelOptions['mode'])}>
-          <option value="auto">Automatic (public GIS first)</option>
+          <option value="auto">Automatic (Regrid first, public GIS fallback)</option>
           <option value="public">Public GIS only</option>
           <option value="upload">Uploaded parcel GeoJSON</option>
           <option value="regrid">Regrid API</option>
         </SelectField>
       </Field>
       {parcelMode === 'auto' && <CheckboxField checked={allowRegrid} onCheckedChange={setAllowRegrid} disabled={busy}>
-        Allow Regrid fallback (uses account quota)
+        Use Regrid first (uses account quota)
       </CheckboxField>}
       {parcelMode === 'upload' && <Field label="Parcel GeoJSON file">
         <input type="file" accept=".geojson,.json,application/geo+json" disabled={busy} onChange={async event => {
@@ -88,10 +88,10 @@ export function RunForm() {
       </Field>}
       <Button variant="secondary" disabled={busy || (!boundary && !basePoint) || Boolean(baseError) || invalidUpload}
         onClick={() => void loadParcelPreview({ ...(boundary ? { boundary: boundary.document } : basePoint ? { base_point: basePoint } : {}),
-          radius_m: parcelRadius, parcels: parcelOptions })}>
+          ...(runId && { context_run: runId }), radius_m: parcelRadius, parcels: parcelOptions })}>
         Show parcels on map
       </Button>
-      <p className="text-xs text-surface-500">House numbers appear when zoomed in; click a parcel or number for address, parcel ID and source. Public coverage varies by location. Preview uses the DA boundary, or the radius around your base point. Stage 1 saves parcels in map and CAD exports.</p>
+      <p className="text-xs text-surface-500">Stage 1 always tries Regrid, then public GIS. ROW frontage alignment is applied during Stage 1 where a clear match exists; preview alone shows source parcels. House numbers appear when zoomed in; click a parcel or number for address, parcel ID and source. Public coverage varies by location. Preview uses the DA boundary, or the radius around your base point. Stage 1 saves parcels in map and CAD exports.</p>
     </>}
     <CheckboxField checked={planningWidths} onCheckedChange={setPlanningWidths} disabled={busy}>
       Estimate missing road widths for preliminary edges

@@ -1,33 +1,31 @@
-import { culDeSacOwners } from '../../lib/cul-de-sac';
-import { touchedLineIds } from '../../lib/document-ops';
-import { Button, Hint } from '../../../../shared/ui';
-import { countSelectedVertices } from '../../lib/document-ops';
+import { Copy, CopyPlus, FlipHorizontal2, RotateCw, Spline, Trash2, Waypoints } from 'lucide-react';
+import { culDeSacOwners, selectedCulDeSac } from '../../lib/cul-de-sac';
+import { countSelectedVertices, touchedLineIds } from '../../lib/document-ops';
+import type { ReplicaMode } from '../../lib/replicate-line';
 import { useEditor } from '../../state/EditorProvider';
+import { IconButton } from '../IconButton';
 
-export function EditActions({ disabled }: { disabled: boolean }) {
-  const { state, dispatch } = useEditor();
-  const { selection, past, future } = state;
-  const hasLines = selection.lineIds.length > 0 || Object.keys(selection.vertices).length > 0;
-  const managed=culDeSacOwners(state.doc);
-  const hasManaged=touchedLineIds(selection).some(id=>managed.has(id));
-  const vertices = countSelectedVertices(selection);
+/** What can be done with the selection. Nothing is shown while nothing is selected. */
+export function EditActions({ disabled, redraws }: { disabled: boolean; redraws: boolean }) {
+  const { state, dispatch } = useEditor(), { selection, doc, tool } = state;
+  const ids = touchedLineIds(selection);
+  if (!ids.length) return null;
+  const managed = culDeSacOwners(doc), hasManaged = ids.some(id => managed.has(id)), vertices = countSelectedVertices(selection);
+  const culId = selectedCulDeSac(doc, ids), selecting = tool === 'select', only = ids.length === 1 ? ids[0] : null, traced = only ?? culId;
+  const replicate = (mode: ReplicaMode) => dispatch({ type: 'begin-replica', id: ids[0], mode });
 
-  return <div className="grid grid-cols-2 gap-1.5">
-    <Hint content="Undo (Ctrl+Z)">
-      <Button variant="secondary" size="sm" disabled={disabled || !past.length} onClick={() => dispatch({ type: 'undo' })}>Undo</Button>
-    </Hint>
-    <Hint content="Redo (Ctrl+Y)">
-      <Button variant="secondary" size="sm" disabled={disabled || !future.length} onClick={() => dispatch({ type: 'redo' })}>Redo</Button>
-    </Hint>
-    <Hint content="Add points so the selected line bends smoothly through its current points.">
-      <Button variant="secondary" size="sm" disabled={disabled || !hasLines || (hasManaged&&!state.showVertexPoints)} onClick={() => dispatch({ type: 'smooth-selection' })}>
-        Smooth curve
-      </Button>
-    </Hint>
-    <Hint content="Delete the selected points, or the selected lines when no point is selected (Delete).">
-      <Button variant="destructive" size="sm" disabled={disabled || !hasLines} onClick={() => dispatch({ type: 'delete-selection' })}>
-        {vertices ? `Delete ${vertices} ${vertices === 1 ? 'point' : 'points'}` : 'Delete line'}
-      </Button>
-    </Hint>
+  return <div role="group" aria-label="Selected line" className="grid auto-cols-fr grid-flow-col border-t border-edge pt-0.5">
+    <IconButton label="Smooth curve" icon={Spline}
+      disabled={disabled || (hasManaged && !state.showVertexPoints)} onClick={() => dispatch({ type: 'smooth-selection' })} />
+    {selecting && redraws && traced && <IconButton label="Redraw selected edge" icon={Waypoints}
+      disabled={disabled} onClick={() => dispatch({ type: 'begin-edge-trace', id: traced })} />}
+    {selecting && only && !culId && <>
+      <IconButton label="Copy" icon={Copy} disabled={disabled} onClick={() => replicate('copy')} />
+      <IconButton label="Mirror" icon={FlipHorizontal2} disabled={disabled} onClick={() => replicate('mirror')} />
+      <IconButton label="Rotate 180°" icon={RotateCw} disabled={disabled} onClick={() => replicate('rotate')} />
+      <IconButton label="Replicate to 3 corners" icon={CopyPlus} disabled={disabled} onClick={() => replicate('intersection')} />
+    </>}
+    <IconButton label={vertices ? `Delete ${vertices} ${vertices === 1 ? 'point' : 'points'}` : 'Delete line'} keys="Delete" icon={Trash2} tone="danger"
+      disabled={disabled} onClick={() => dispatch({ type: 'delete-selection' })} />
   </div>;
 }

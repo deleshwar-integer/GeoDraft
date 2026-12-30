@@ -16,10 +16,10 @@ describe('preferences', () => {
 
   it('keeps good values and drops damaged ones', () => {
     const read = readPreferences({
-      history: 'yes', locked: 'boundary', aliases: { LL: 'LINE', X: 4 }, keys: { grid: 'Ctrl+G' }, limits: { outlier_m: 0.2, overshoot_m: 'far', endpoint_gap_m: null },
+      history: 'yes', locked: 'boundary', aliases: { LL: 'ZOOM', X: 4 }, keys: { grid: 'Ctrl+G' }, limits: { outlier_m: 0.2, overshoot_m: 'far', endpoint_gap_m: null },
       settings: { aperturePx: 20, gridSpacingM: null, modes: ['END', 'WRONG'], rules: { widthToleranceM: 0.02, modes: { 'self-crossing': 'warn', boundary: 'loud', unknown: 'off' } } },
     });
-    expect(read).toMatchObject({ history: false, locked: ['boundary'], aliases: { LL: 'LINE' }, keys: { grid: 'Ctrl+G' }, limits: { outlier_m: 0.2 } });
+    expect(read).toMatchObject({ history: false, locked: ['boundary'], aliases: { LL: 'ZOOM' }, keys: { grid: 'Ctrl+G' }, limits: { outlier_m: 0.2 } });
     expect(read.settings).toMatchObject({ aperturePx: 20, gridSpacingM: DEFAULT_PREFERENCES.settings.gridSpacingM, modes: ['END'] });
     expect(read.settings.rules).toMatchObject({ widthToleranceM: 0.02, modes: { 'self-crossing': 'warn' } });
     expect(read.limits).not.toHaveProperty('overshoot_m');

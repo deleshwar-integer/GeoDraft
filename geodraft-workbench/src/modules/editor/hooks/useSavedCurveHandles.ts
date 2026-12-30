@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import L from 'leaflet';
 import { useMap } from '../../map';
 import { useEditor } from '../state/EditorProvider';
-import { changeSavedCurve, savedCurves, type CurveChange } from '../lib/saved-curves';
+import { changeSavedCurve, curveControls, savedCurves, type CurveChange } from '../lib/saved-curves';
 import { touchedLineIds } from '../lib/document-ops';
 import { snapGeometry } from '../lib/snap-vertex';
 import { MEASURED_LAYERS, projectOntoAxis, slideAxis, snapAlongAxis, type Planar, type SlideAxis } from '../lib/axial-move';
@@ -27,12 +27,16 @@ export function useSavedCurveHandles(preview: DragPreviewRef, index: LineIndex, 
       const line = doc.lines[id];
       if (!line || !visible.has(line.layer)) continue;
       for (const curve of savedCurves(line)) {
-        for (const kind of ['start', 'via', 'end'] as const) {
+        const controls = curveControls(curve);
+        // A cul-de-sac is made of several curves that must stay tangent, so it has no side handles.
+        const kinds = line.properties.source_line_ids ? ['start', 'via', 'end'] as const : ['start', 'left', 'via', 'right', 'end'] as const;
+        for (const kind of kinds) {
+          const end = kind === 'start' || kind === 'end';
           const point = kind === 'start' ? curve.points[0] : kind === 'end' ? curve.points.at(-1)!
-            : curve.points[Math.floor(curve.points.length / 2)];
+            : controls[kind === 'left' ? 1 : kind === 'right' ? 3 : 2];
           const marker = L.marker([point[1], point[0]], {
-            icon: kind === 'via' ? middleIcon : endIcon, draggable: true, keyboard: false, bubblingMouseEvents: false,
-          }).bindTooltip(kind === 'via' ? 'Drag to adjust the curve bend' : 'Drag to snap this curve endpoint').addTo(group);
+            icon: end ? endIcon : middleIcon, draggable: true, keyboard: false, bubblingMouseEvents: false,
+          }).bindTooltip(end ? 'Drag to snap this curve endpoint' : kind === 'via' ? 'Drag to adjust the curve bend' : 'Drag to shape this side of the curve').addTo(group);
           const excluded = new Set([id]);
           const zoom = map.getZoom();
           const planar: Planar = {
@@ -40,7 +44,7 @@ export function useSavedCurveHandles(preview: DragPreviewRef, index: LineIndex, 
             toLngLat: p => toLngLat(map.unproject(p, zoom)),
           };
           // A shared join follows the measured straight edge's axis, preserving its offset.
-          const connected = kind === 'via' ? undefined : doc.order.flatMap(otherId => {
+          const connected = !end ? undefined : doc.order.flatMap(otherId => {
             if (otherId === id) return [];
             const other = doc.lines[otherId];
             if (other.layer !== line.layer) return [];
@@ -48,7 +52,7 @@ export function useSavedCurveHandles(preview: DragPreviewRef, index: LineIndex, 
               .map(i => ({ id: otherId, index: i }));
           }).find(join => slideAxis(doc, { [join.id]: [join.index] }, join.id, join.index, planar));
           let axis: SlideAxis | null = connected ? slideAxis(doc, { [connected.id]: [connected.index] }, connected.id, connected.index, planar) : null;
-          if (!axis && kind !== 'via' && MEASURED_LAYERS.has(line.layer)) {
+          if (!axis && end && MEASURED_LAYERS.has(line.layer)) {
             const outside = kind === 'start' ? line.points[curve.start - 1] : line.points[curve.end + 1];
             if (outside) {
               const origin = planar.toXY(point), before = planar.toXY(outside);
@@ -58,7 +62,7 @@ export function useSavedCurveHandles(preview: DragPreviewRef, index: LineIndex, 
           }
           const change = (): CurveChange => {
             let target = toLngLat(marker.getLatLng());
-            if (kind !== 'via') {
+            if (end) {
               if (axis) {
                 const slid = projectOntoAxis(axis, planar.toXY(target));
                 const at = planar.toLngLat(slid);
@@ -67,7 +71,8 @@ export function useSavedCurveHandles(preview: DragPreviewRef, index: LineIndex, 
               } else target = snapGeometry(map, index, doc, visible, marker.getLatLng(), excluded) ?? target;
             }
             marker.setLatLng([target[1], target[0]]);
-            return kind === 'via' ? { via: target } : { endpoint: kind, point: target };
+            if (kind === 'start' || kind === 'end') return { endpoint: kind, point: target };
+            return kind === 'via' ? { via: target } : { control: kind === 'left' ? 1 : 3, point: target };
           };
           trackDrag(marker, {
             move: () => {

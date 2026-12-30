@@ -4,16 +4,16 @@ The same list is in the workbench under Drafting settings, on the **Commands** a
 
 ## Commands
 
+Lines and arcs are drawn with the road editing tools at the start of the toolbar above the map, not with a command.
+
+By default only `FILLET`, `VSNAP`, `LAYER`, `UNDO`, `REDO` and `SAVE` are on. An administrator switches the others on in the [Admin step](../../README.md#admin-settings).
+
 Type a name or an alias over the map and press Enter or Space. Upper and lower case make no difference. The capital letter of an option is the part you need to type, such as `R` for Radius.
 
-### Draw
+### Dimensions
 
 | Command | Alias | What it does | Input | Options |
 | --- | --- | --- | --- | --- |
-| `LINE` | `L` | Draw straight lines | Points, then Enter | Close, Undo |
-| `PLINE` | `PL` | Draw one line of straight and curved segments | Points, then Enter | Arc, Line, Second, Close, Undo |
-| `ARC` | `A` | Draw an arc | Three points, or center, start and end, or start, end and radius | Center, End |
-| `CIRCLE` | `C` | Draw a circle | Center and radius, or 2 or 3 points | 3P, 2P, Diameter |
 | `DIMALIGNED` | `DAL` | Draw a dimension along a line | Two points, then the dimension line position |  |
 
 ### Move and copy
@@ -70,6 +70,7 @@ Type a name or an alias over the map and press Enter or Space. Upper and lower c
 | `ID` |  | Show the coordinates of a point | Point |  |
 | `ZOOM` | `Z` | Change the view | Window or option | All, Extents, Window, Object, Previous, In, oUt |
 | `REGEN` | `RE` | Redraw the display | Nothing |  |
+| `LAYER` | `LA` | Show or hide the list of layers | Nothing |  |
 
 ### Edits
 
@@ -78,6 +79,10 @@ Type a name or an alias over the map and press Enter or Space. Upper and lower c
 | `UNDO` | `U` | Undo the last edit | Nothing |  |
 | `REDO` |  | Redo the last undone edit | Nothing |  |
 | `SAVE` |  | Save the edits | Nothing |  |
+
+`FILLET` and `CHAMFER` trim both lines to the new corner. A line that goes on more than 20 ft past the corner, such as the main road at a T junction, stays whole, and only the other line is trimmed.
+
+`VSNAP` takes the vertices inside a window, drawn in either direction, or the one vertex that is clicked.
 
 A calculated change (a fillet, a paired shift, a fitted curve and similar) is shown first and waits for Yes. This can be switched off under Drafting settings, **Snaps**, "Ask before a calculated change is applied". Rules still apply then.
 
@@ -94,7 +99,9 @@ A calculated change (a fillet, a paired shift, a fitted curve and similar) is sh
 
 Absolute X,Y is refused when the mapping to the drawing coordinates of the run could not be verified. Latitude and longitude still work.
 
-## Keys in the command line
+## The command line
+
+It lies on the lower left of the map. Messages appear above it for 5 seconds, errors for 10. `F2` or the arrow in the command line shows everything said so far.
 
 | Key | Effect |
 | --- | --- |
@@ -138,13 +145,13 @@ Shortcuts never act while you type in a text field or while a dialog is open.
 
 ## Mouse
 
+The Drafting step also has the road editing tools of the Edit step. They have the mouse, and Enter, Escape, Delete, Backspace, Ctrl+Z and Ctrl+Y, whenever no command is running, and work as they do there. Starting a command drops what such a tool had half finished. Using a road editing tool cancels the running command. The table below is for a running command.
+
 | Action | Effect |
 | --- | --- |
-| Click | Picks a point, a line or a grip. On an empty place it starts a selection window |
+| Click | Picks a point or a line. Where a command asks for objects, a click on an empty place starts a selection window |
 | Drag to the right | Window: selects what lies completely inside |
 | Drag to the left | Crossing window: also selects what it touches |
-| Drag or click a grip | Moves that vertex. The other vertices keep their stored coordinates |
-| Shift + click on a grip | Selects several vertices, which then move together |
 | Shift + click on a line | Removes it from the selection |
 | Right click | Same as Enter while a command is running |
 | Shift + right click | Menu with one snap mode for the next point, and Mid between 2 points |

@@ -76,6 +76,11 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts 
 
   app.get<{ Params: { id: string; name: string } }>('/api/runs/:id/files/:name', async (request, reply) => {
     const { id, name } = request.params;
+    if (name === 'parcel_original.geojson' && engine.parcelOriginal) {
+      if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
+      try { return engineFileResponse(reply, await engine.parcelOriginal(id)); }
+      catch { return problem(reply, 502, 'Original parcel reference is unavailable. Retry after restarting the Automation Tool.'); }
+    }
     if (name === 'parcels.geojson' && engine.parcelDisplay) {
       if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
       try { return engineFileResponse(reply, await engine.parcelDisplay(id)); }

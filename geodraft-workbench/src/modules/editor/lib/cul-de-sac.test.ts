@@ -364,3 +364,29 @@ it('box selection selects the construction rather than all its curve samples',()
   expect(selected.selection.vertices).toEqual({});
   expect(countHandles(result.doc,selected.selection)).toBe(8);
 });
+
+describe('undo and redo of cul-de-sac picks',()=>{
+  const edges=()=>{
+    const f=localFrame([-87,42]);
+    const a=addLine(emptyDocument(),{layer:'plat_boc_edges',points:[f.toLngLat(-60,5),f.toLngLat(0,5)],properties:{},manual:false});
+    const b=addLine(a.doc,{layer:'plat_boc_edges',points:[f.toLngLat(-60,-5),f.toLngLat(0,-5)],properties:{},manual:false});
+    const run=(state:ReturnType<typeof editorReducer>,...actions:Parameters<typeof editorReducer>[1][])=>actions.reduce(editorReducer,state);
+    const picked=run({...initialEditorState,doc:b.doc},{type:'set-tool',tool:'cul-de-sac'},
+      {type:'cul-pick',pick:{lineId:a.id,segment:0,point:f.toLngLat(-5,5)}},{type:'cul-pick',pick:{lineId:b.id,segment:0,point:f.toLngLat(-5,-5)}},
+      {type:'cul-point',point:f.toLngLat(0,15)});
+    return {f,run,picked};
+  };
+  it('brings every pick back in order',()=>{
+    const {run,picked}=edges(),back={type:'cul-back'} as const,redo={type:'cul-redo'} as const;
+    const empty=run(picked,back,back,back);
+    expect(empty.culPicks).toHaveLength(0);expect(empty.culPoints).toHaveLength(0);
+    const again=run(empty,redo,redo,redo);
+    expect(again.culPicks).toEqual(picked.culPicks);expect(again.culPoints).toEqual(picked.culPoints);
+    expect(run(again,redo)).toBe(again);
+  });
+  it('forgets them after a new pick or another tool',()=>{
+    const {f,run,picked}=edges();
+    expect(run(picked,{type:'cul-back'},{type:'cul-point',point:f.toLngLat(1,15)}).culUndone).toHaveLength(0);
+    expect(run(picked,{type:'cul-back'},{type:'set-tool',tool:'select'}).culUndone).toHaveLength(0);
+  });
+});

@@ -5,7 +5,7 @@ For the engineer who reviews a run before the DXF goes out.
 ## 1. Open the run
 
 1. On **Extract**, finish an extraction or open a saved run by its ID.
-2. Go to **Drafting**. The status bar shows the CRS and unit of the drawing, such as `EPSG:3435 · US survey foot`.
+2. Go to **Drafting**. While the mouse is off the map, the lower right corner shows the CRS and unit of the drawing, such as `EPSG:3435 · US survey foot`. Over the map it shows X and Y; click them for latitude and longitude.
 3. If it says "Drawing coordinates not verified", X and Y are hidden and absolute X,Y input is refused. Latitude and longitude still work. Find out why before you type coordinates from a drawing.
 
 ## 2. Choose how much help you want

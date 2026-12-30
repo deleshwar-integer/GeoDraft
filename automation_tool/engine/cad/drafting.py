@@ -368,8 +368,9 @@ def save_dxf(path, layers, projection):
 
     layer_config = dict(CAD_LAYERS)
     if "parcels" in layers and not layers["parcels"].empty:
-        layer_config["parcels"] = (("REGRID_PARCELS" if set(layers["parcels"].get("source", [])) == {"Regrid"}
-                                    else "PARCEL_BOUNDARIES"), 30)
+        aligned = any(str(value).startswith("ROW-aligned") for value in layers["parcels"].get("alignment_status", []))
+        parcel_layer = ("PARCEL_ROW_REVIEW" if aligned else "REGRID_PARCELS" if set(layers["parcels"].get("source", [])) == {"Regrid"} else "PARCEL_BOUNDARIES")
+        layer_config["parcels"] = (parcel_layer, 30)
     if "plat_boc_centerlines" in layers:
         del layer_config["road_centerlines"]
     layer_config.update({name: entry[:2] for name, entry in PLAT_CAD_LAYERS.items()
@@ -393,6 +394,14 @@ def save_dxf(path, layers, projection):
         cad_layer = drawing.layers.new(cad_name, dxfattribs={"color": color})
         if name in PLAT_CAD_LAYERS:
             cad_layer.rgb = PLAT_CAD_LAYERS[name][2]
+        if name in {"plat_row_edges", "plat_boc_edges", "plat_eoc_edges"}:
+            inline_label = {"plat_row_edges": "ROW", "plat_boc_edges": "BOC", "plat_eoc_edges": "EOP"}[name]
+            type_name = inline_label + "_INLINE"
+            if type_name not in drawing.linetypes:
+                scale = units_per_metre
+                pattern = f'A,{12*scale},-{2*scale},["{inline_label}",STANDARD,S={.8*scale},R=0,X={-.72*scale},Y={-.4*scale}],-{2*scale}'
+                drawing.linetypes.new(type_name).setup_pattern(pattern, length=16*scale)
+            cad_layer.dxf.linetype = type_name
         attributes = {"layer": cad_name}
         for _, row in layers[name].to_crs(4326).iterrows():
             if name == "plat_corner_arcs":
@@ -455,6 +464,8 @@ def save_dxf(path, layers, projection):
                     else:
                         entity = model.add_lwpolyline(vertices, format="xyb", close=closed, dxfattribs=attributes)
                         points = [vertex[:2] for vertex in vertices]
+                    if name in {"plat_row_edges", "plat_boc_edges", "plat_eoc_edges"}:
+                        entity.dxf.flags |= 128  # Continue the named pattern across polyline vertices.
                     paths.append((entity.dxf.handle, cad_name, points, closed))
 
     if "parcels" in layers and not layers["parcels"].empty:

@@ -119,7 +119,7 @@ def test_explicit_regrid_fallback_for_unsupported_county(monkeypatch, boundary):
     monkeypatch.setattr(service, 'settings', lambda: {'REGRID_API_KEY': 'secret'})
     monkeypatch.setattr(service, 'fetch_parcels', lambda *a, **k: (gpd.GeoDataFrame.from_features([feature()], crs=4326), {'source':'Regrid', 'status':'success','parcel_count':1}))
     frame, report = service.collect_parcels(boundary, {'enabled': True, 'allow_regrid': True})
-    assert len(frame) == 1 and report['counties'][0]['source'] == 'Regrid'
+    assert len(frame) == 1 and report['sources'][0]['source'] == 'Regrid'
     assert 'secret' not in json.dumps(report)
 
 

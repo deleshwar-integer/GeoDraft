@@ -287,7 +287,8 @@ export function shiftRoadSection(doc: EditorDocument, section: NonNullable<Retur
     kept.forEach((part, index) => {
       const points = part.moving ? part.points.map(move) : part.points;
       const props = part.moving && Array.isArray(arcSamples)
-        ? { ...properties, corner_fit_arcs: arcSamples.map((arc: LngLat[]) => arc.map(move)) } : properties;
+        ? { ...properties, corner_fit_arcs: arcSamples.map((arc: LngLat[]) => arc.map(move)),
+          ...(Array.isArray(properties.shaped_curves) && { shaped_curves: properties.shaped_curves.map((curve: LngLat[]) => curve.map(move)) }) } : properties;
       if (index === 0) {
         next = setLinePoints(next, line.id, points);
         if (props !== properties) next.lines[line.id] = { ...next.lines[line.id], properties: props };
