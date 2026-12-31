@@ -71,6 +71,8 @@ export interface EditorState {
   dirty: boolean;
   /** When the edits this session started from were saved, or null for a fresh start. */
   restoredFrom: string | null;
+  /** Someone else is editing, or this person may only look. */
+  readOnly: boolean;
 }
 
 export type EditorAction =
@@ -83,6 +85,7 @@ export type EditorAction =
   | { type: 'apply-row-all'; ids?: readonly string[] }
   | { type: 'edit-saved-curve'; id: string; slot: number; change: CurveChange }
   | { type: 'begin'; runId: string | null; draft: StoredDraft | null; session?: string; pending?: DraftTransaction[] }
+  | { type: 'set-read-only'; readOnly: boolean }
   /** The server has saved these edits. */
   | { type: 'acknowledge'; runId: string; operationIds: string[] }
   /** Save this window's drawing over a draft that changed elsewhere, or that does not have it yet. */
@@ -186,6 +189,7 @@ export const initialEditorState: EditorState = {
   draft: [],
   dirty: false,
   restoredFrom: null,
+  readOnly: false,
 };
 
 /** Delete points and keep the lines they belonged to selected, so editing can carry on without re-selecting. */
@@ -223,7 +227,18 @@ function selectedVertexCount(selection: Selection) {
   return Object.values(selection.vertices).reduce((total, indexes) => total + indexes.length, 0);
 }
 
+/** What may change the drawing while it is read-only: loading it. */
+const LOADING: ReadonlySet<EditorAction['type']> = new Set(['begin', 'load-layer', 'acknowledge']);
+
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
+  if (action.type === 'set-read-only') return state.readOnly === action.readOnly ? state : { ...state, readOnly: action.readOnly };
+  const next = reduce(state, action);
+  // Every edit, whichever tool it comes from, becomes a pending transaction. So this one check covers them all.
+  if (state.readOnly && next.pending !== state.pending && !LOADING.has(action.type)) return state;
+  return next.readOnly === state.readOnly ? next : { ...next, readOnly: state.readOnly };
+}
+
+function reduce(state: EditorState, action: Exclude<EditorAction, { type: 'set-read-only' }>): EditorState {
   switch (action.type) {
     case 'begin':
       // Kept edits come back whole. Layers they do not cover load from the engine afterwards.

@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import Fastify from 'fastify';
+import type { PoolClient } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SaveReply } from '../../../shared/draft/draft-api.ts';
 import type { DraftDocument } from '../../../shared/draft/draft-document.ts';
 import type { DraftTransaction } from '../../../shared/draft/draft-transactions.ts';
-import { Database, installDatabaseErrors } from '../../database/database.ts';
-import { createTestSchema, testServerUrl } from '../../database/test-database.ts';
+import { Database, installErrorReplies } from '../../database/database.ts';
+import { addTestRuns, createTestSchema, testServerUrl } from '../../database/test-database.ts';
 import { GEOJSON, type RunArtifactStore } from '../runs/run-contracts.ts';
 import { registerDraftController } from './draft-controller.ts';
 import { journalText, parseJournal } from './draft-journal.ts';
@@ -39,12 +40,12 @@ describe.skipIf(!testServerUrl)('drawings in PostgreSQL', () => {
   let folder: string;
   let open: Database[];
   const connect = (...prepare: ConstructorParameters<typeof Database> extends [string, ...infer Rest] ? Rest : never) => {
-    const database = new Database(schema.url, ...prepare);
+    const database = new Database(schema.url, ...(prepare.length ? prepare : [async (client: PoolClient) => { await addTestRuns(RUN)(client); }]));
     open.push(database);
     return database;
   };
   const imported = (notCopied = new Set<string>()) =>
-    new PostgresDraftStore(connect(client => importJournals(client, folder, notCopied, log)), artifacts, notCopied);
+    new PostgresDraftStore(connect(async client => importJournals(client, folder, await addTestRuns()(client), notCopied, log)), artifacts, notCopied);
 
   beforeEach(async () => {
     open = [];
@@ -78,7 +79,7 @@ describe.skipIf(!testServerUrl)('drawings in PostgreSQL', () => {
   it('leaves nothing behind when the first edit of a drawing is refused', async () => {
     const database = connect();
     expect(await new PostgresDraftStore(database, artifacts).save(RUN, [move(0, 9, 1)])).toMatchObject({ revision: 0, conflict: expect.any(String) });
-    expect(await database.use(async client => (await client.query('SELECT 1 FROM drawings')).rowCount)).toBe(0);
+    expect(await database.use(async client => (await client.query('SELECT 1 FROM drawing_bases')).rowCount)).toBe(0);
   });
 
   it('copies saved files exactly, once, and leaves the files as they are', async () => {
@@ -132,7 +133,7 @@ describe.skipIf(!testServerUrl)('drawings in PostgreSQL', () => {
 it('says so when the database is down, and does not acknowledge the edit', async () => {
   const database = new Database('postgres://nobody:none@127.0.0.1:1/none');
   const app = Fastify();
-  installDatabaseErrors(app);
+  installErrorReplies(app);
   registerDraftController(app, { drafts: new PostgresDraftStore(database, artifacts) });
   const reply = await app.inject({ method: 'POST', url: `/api/drawings/${RUN}/draft`, payload: { transactions: [move(0, Y, 1)] } });
   expect(reply.statusCode).toBe(503);

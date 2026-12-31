@@ -3,6 +3,7 @@ import { Button, CheckboxField, Field, Hint, Notice, SelectField, Spinner } from
 import { useBoundary } from '../../../boundary';
 import { useCad } from '../../../cad';
 import { useField } from '../../../field';
+import { ProjectSelect, useProjects } from '../../../projects';
 import { useRun } from '../../state/RunProvider';
 import { RunStatus } from '../RunStatus';
 import type { ParcelOptions } from '../../api/run-api';
@@ -14,6 +15,7 @@ export function RunForm() {
   const { boundary, basePoint, baseError } = useBoundary();
   const { selection, needsChoice } = useField();
   const { settings } = useCad();
+  const { target } = useProjects();
   const { runId, busy, startExtraction, loadParcelPreview, clearParcelPreview } = useRun();
   const [includeParcels, setIncludeParcels] = useState(true);
   const [parcelMode, setParcelMode] = useState<ParcelOptions['mode']>('auto');
@@ -45,6 +47,7 @@ export function RunForm() {
         engineering: { planning_widths: planningWidths, parcels: parcelOptions },
         cad: settings,
         ...(basePoint && { base_point: basePoint }),
+        ...(target && { projectId: target.id }),
         ...(selection && { plat_run: selection.plat_run }),
       });
     } finally {
@@ -53,6 +56,7 @@ export function RunForm() {
   }
 
   return <div className="grid grid-cols-1 gap-3">
+    <ProjectSelect disabled={busy} />
     <CheckboxField checked={true} onCheckedChange={setIncludeParcels} disabled={true}>
       Parcel boundaries included in every extraction
     </CheckboxField>

@@ -15,7 +15,7 @@ const TILE_FILE = /^(\d{1,7})\.png$/;
  * so the browser asks here and the engine fetches and caches the tiles (automation_tool/app/routes/osm_tiles.py).
  */
 export function registerOsmTileController(app: FastifyInstance, { engine }: OsmTileControllerDependencies) {
-  app.get<{ Params: { z: string; x: string; file: string } }>('/api/osm-tiles/:z/:x/:file', async (request, reply) => {
+  app.get<{ Params: { z: string; x: string; file: string } }>('/api/osm-tiles/:z/:x/:file', { config: { access: 'user' } }, async (request, reply) => {
     const { z, x, file } = request.params;
     const y = TILE_FILE.exec(file)?.[1];
     const zoom = Number(z);

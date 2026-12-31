@@ -11,7 +11,7 @@ export function installRequestGuard(app: FastifyInstance, webOrigin?: URL) {
 
     const origin = request.headers.origin;
     const expectedOrigin = publicRequest ? webOrigin?.origin : `${request.protocol}://${request.host}`;
-    if (request.method === 'POST' && origin && origin !== expectedOrigin) {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && origin && origin !== expectedOrigin) {
       return reply.code(403).send({ error: 'Cross-origin write rejected.' });
     }
   });

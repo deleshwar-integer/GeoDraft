@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Button, ConfirmDialog, Notice, Skeleton, SkeletonRegion } from '../../../../shared/ui';
+import { layerKey, useLayers } from '../../../layers';
 import { useRun } from '../../../run';
+import { isEditableLayer } from '../../lib/types';
 import { useEditor, useSaving } from '../../state/EditorProvider';
 import { RoadEditingTools } from './RoadEditingTools';
 import { RowDetectCard } from './RowDetectCard';
@@ -9,14 +11,19 @@ import { SavingNotices } from './SavingNotices';
 /** Sidebar content for the Edit tab. */
 export function EditorPanel() {
   const { runId } = useRun();
+  const { runId: layersRunId, layers } = useLayers();
   const { state, dispatch } = useEditor();
   const saving = useSaving();
   const ready = !!runId && state.doc.layers.length > 0;
+  // The engine draws these lines from field widths, so a run without them has nothing to wait for.
+  const nothingToEdit = !!runId && !ready && state.runId === runId && layersRunId === runId
+    && !layers.some(({ entry, loading, data, error }) => isEditableLayer(layerKey(entry.name)) && (loading || data || error));
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
   return <div className="grid gap-3">
     {!runId && <Notice>Extract roads or open a saved run first. Its road lines appear here for editing.</Notice>}
-    {runId && !ready && <SkeletonRegion label="Loading the road lines" className="grid gap-2">
+    {nothingToEdit && <Notice>This run has no BOC or ROW lines to edit, because it was extracted without field widths. Add the field data in Extract and run Stage 1 again.</Notice>}
+    {runId && !ready && !nothingToEdit && <SkeletonRegion label="Loading the road lines" className="grid gap-2">
       <Skeleton className="h-8 w-full" />
       <Skeleton className="h-8 w-full" />
       <Skeleton className="h-16 w-full" />
@@ -26,13 +33,14 @@ export function EditorPanel() {
     </Notice>}
     <SavingNotices />
 
-    {ready && <RowDetectCard />}
+    {state.readOnly && ready && <Notice>This drawing is read-only here. The line at the top says why.</Notice>}
+    {!state.readOnly && <>{ready && <RowDetectCard />}
     <RoadEditingTools />
 
     <Button variant="secondary" size="sm" disabled={!ready || (!state.dirty && !state.restoredFrom)}
       onClick={() => setConfirmingDiscard(true)}>
       Discard all edits
-    </Button>
+    </Button></>}
     <ConfirmDialog open={confirmingDiscard} onOpenChange={setConfirmingDiscard} destructive
       title="Discard all edits?"
       description="Every change you made goes away and the road lines go back to what the engine extracted. This cannot be undone."

@@ -1,3 +1,4 @@
+export { EditingBanner } from './components/EditingBanner';
 export { MapViewControls } from './components/EditorLayer/MapViewControls';
 export { EditorLayer } from './components/EditorLayer';
 export { EditorPanel } from './components/EditorPanel';

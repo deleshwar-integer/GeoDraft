@@ -1,9 +1,10 @@
-// The workbench database: node scripts/db.mjs start | stop | backup [file] | restore <file> | export-drafts <folder>
+// The workbench database: node scripts/db.mjs start | stop | backup [file] | restore <file> | export-drafts <folder> | make-admin <email> <name>
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { databaseUrl } from '../server/config.ts';
 import { Database } from '../server/database/database.ts';
+import { makeAdmin } from '../server/modules/auth/people-store.ts';
 import { journalPath, journalText } from '../server/modules/drafts/draft-journal.ts';
 import { readJournal } from '../server/modules/drafts/postgres-draft-store.ts';
 import { createEnvironment, loadEnvironment } from './environment.mjs';
@@ -76,7 +77,19 @@ async function exportDrafts(folder) {
   }
 }
 
-const [command, argument] = process.argv.slice(2);
+/** The first admin gets in this way. Later ones are chosen on the Admin page. */
+async function admin(email, name) {
+  if (!email?.includes('@') || !name) throw new Error('Use: pnpm auth:admin <email> "<name>"');
+  const database = new Database(databaseUrl());
+  try {
+    await database.transaction(client => makeAdmin(client, email, name));
+    console.log(`${email} is an admin and can sign in with Microsoft.`);
+  } finally {
+    await database.close();
+  }
+}
+
+const [command, argument, extra] = process.argv.slice(2);
 try {
   if (command === 'start') createEnvironment();
   loadEnvironment();
@@ -86,8 +99,9 @@ try {
   } else if (command === 'stop') compose(['stop']);
   else if (command === 'backup') backup(argument);
   else if (command === 'restore') restore(argument);
+  else if (command === 'make-admin') await admin(argument, extra);
   else if (command === 'export-drafts') await exportDrafts(argument);
-  else throw new Error('Use: start | stop | backup [file] | restore <file> | export-drafts <folder>');
+  else throw new Error('Use: start | stop | backup [file] | restore <file> | export-drafts <folder> | make-admin <email> <name>');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

@@ -1,6 +1,6 @@
 import Fastify, { LogController } from 'fastify';
 import type { ServerConfig } from './config.ts';
-import { Database, installDatabaseErrors } from './database/database.ts';
+import { Database, installErrorReplies } from './database/database.ts';
 import { installRequestLog, prettyLogStream, prettyLogsEnabled } from './http/dev-logging.ts';
 import { EngineClient } from './http/engine-client.ts';
 import { installRequestGuard } from './http/request-guard.ts';
@@ -9,6 +9,15 @@ import { registerBoundaryController } from './modules/boundary/boundary-controll
 import { HttpBoundaryEngine } from './modules/boundary/http-boundary-engine.ts';
 import { registerCrsController } from './modules/crs/crs-controller.ts';
 import { HttpCrsEngine } from './modules/crs/http-crs-engine.ts';
+import { installAccessGuard, requireAccessRules } from './modules/auth/access-guard.ts';
+import { registerAuthController, registerNoLogin } from './modules/auth/auth-controller.ts';
+import { MicrosoftLogin } from './modules/auth/microsoft-login.ts';
+import { registerPeopleController } from './modules/auth/people-controller.ts';
+import { addTestUsers, firstAdmin, PeopleStore } from './modules/auth/people-store.ts';
+import { registerEditingController } from './modules/drafts/editing-controller.ts';
+import { EditingStore } from './modules/drafts/editing-store.ts';
+import { registerProjectController } from './modules/projects/project-controller.ts';
+import { adoptUnowned, ProjectStore } from './modules/projects/project-store.ts';
 import { registerDraftController } from './modules/drafts/draft-controller.ts';
 import { FileDraftStore } from './modules/drafts/file-draft-store.ts';
 import { importJournals } from './modules/drafts/import-journals.ts';
@@ -36,23 +45,42 @@ export async function createApp(config: ServerConfig) {
   });
   if (pretty) installRequestLog(app);
 
+  requireAccessRules(app);
   installRequestGuard(app, config.webOrigin);
+  installErrorReplies(app);
+  app.decorateRequest('user', null);
   app.get('/health', async () => ({ status: 'ok' }));
 
   const engine = new EngineClient(config.engineUrl);
   const artifacts = new FileRunArtifacts(config.runsDirectory);
-  registerRunController(app, { engine: new HttpRunEngine(engine), artifacts });
+  let records: ProjectStore | undefined;
   if (config.draftStorage === 'files') {
+    registerNoLogin(app);
     registerDraftController(app, { drafts: new FileDraftStore(config.draftsDirectory, artifacts) });
   } else {
+    const login = config.microsoft ? 'microsoft' : 'development';
+    const secureCookies = config.webOrigin?.protocol === 'https:';
     const notCopied = new Set<string>();
-    const database = new Database(config.databaseUrl, client => importJournals(client, config.draftsDirectory, notCopied, app.log));
+    const database = new Database(config.databaseUrl, async client => {
+      if (login === 'development') await addTestUsers(client);
+      const admin = await firstAdmin(client, login);
+      await adoptUnowned(client, admin, [], artifacts);
+      await importJournals(client, config.draftsDirectory, admin, notCopied, app.log);
+      await adoptUnowned(client, admin, await artifacts.all(), artifacts);
+    });
     app.addHook('onClose', () => database.close());
-    installDatabaseErrors(app);
+    const people = new PeopleStore(database, login);
+    const projects = records = new ProjectStore(database, artifacts);
+    installAccessGuard(app, { people, projects, secureCookies });
+    registerAuthController(app, { people, microsoft: config.microsoft && new MicrosoftLogin(config.microsoft), webOrigin: config.webOrigin, secureCookies });
+    registerPeopleController(app, { people });
+    registerProjectController(app, { projects });
+    registerEditingController(app, { editing: new EditingStore(database), projects });
     registerDraftController(app, { drafts: new PostgresDraftStore(database, artifacts, notCopied) });
-    // Do not wait: the rest of the workbench also works without the database.
-    database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again when a drawing is opened.'));
+    // Do not wait, so that the server can start before the database.
+    database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again with the next request.'));
   }
+  registerRunController(app, { engine: new HttpRunEngine(engine), artifacts, records });
   const tools = new SqliteToolAccess(config.settingsFile);
   app.addHook('onClose', async () => tools.close());
   registerToolAccessController(app, { tools });

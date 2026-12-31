@@ -15,13 +15,13 @@ function readChanges(body: unknown): Map<string, boolean> | null {
   return entries.every((entry): entry is [string, boolean] => TOOL_NAME.test(entry[0]) && typeof entry[1] === 'boolean') ? new Map(entries) : null;
 }
 
-/** Which drafting tools are available. There is no sign-in yet, so anyone who can open the workbench can change them. */
+/** Which drafting tools are available. Only an admin can change them. */
 export function registerToolAccessController(app: FastifyInstance, { tools }: { tools: ToolAccessStore }) {
   const current = (): ToolAccessReply => ({ tools: tools.chosen() });
 
-  app.get('/api/settings/drafting-tools', async () => current());
+  app.get('/api/settings/drafting-tools', { config: { access: 'user' } }, async () => current());
 
-  app.post('/api/settings/drafting-tools', async (request, reply) => {
+  app.post('/api/settings/drafting-tools', { config: { access: 'admin' } }, async (request, reply) => {
     const changes = readChanges(request.body);
     if (!changes) return problem(reply, 400, 'Send the tools to change as names with true or false.');
     const fixed = [...changes].find(([name, enabled]) => !enabled && ALWAYS_ON.includes(name));

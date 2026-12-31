@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyTransactions, DraftConflict, type DraftTransaction } from '../../../../shared/draft/draft-transactions';
 import { revisionOf } from '../../../../shared/draft/draft-document';
 import { addLine, emptyDocument, setLayerLines, translateVertices } from '../lib/document-ops';
-import { keepUnsent, readUnsent } from '../lib/draft-storage';
+import { keepUnsent, keepUnsentFor, readUnsent } from '../lib/draft-storage';
 import { drawing } from '../lib/test-drawing';
 import type { EditorDocument, EditorLine } from '../lib/types';
 import { editorReducer, initialEditorState, type EditorState } from './editor-reducer';
@@ -18,7 +18,7 @@ const base = setLayerLines(setLayerLines(emptyDocument(), 'road_left_edges', [li
 function fakeServer() {
   const saved: DraftTransaction[] = [];
   const at = (revision: number) => applyTransactions(base, saved.slice(0, revision));
-  const server = { saved, down: false, at };
+  const server = { saved, down: false, at, refuses: 0 };
   vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => {
     if (server.down) throw new TypeError('Failed to fetch');
     const url = new URL(path, 'http://localhost');
@@ -28,6 +28,7 @@ function fakeServer() {
       if (Number(revision) > saved.length) return Response.json({ error: 'gone' }, { status: 404 });
       return Response.json({ ...summary(), reverted: false, document: revision !== null ? at(Number(revision)) : saved.length ? at(saved.length) : null });
     }
+    if (server.refuses) return Response.json({ error: 'Sara is editing this drawing.' }, { status: server.refuses });
     const { transactions } = JSON.parse(String(options.body)) as { transactions: DraftTransaction[] };
     const known = () => new Set(saved.map(edit => edit.operationId));
     const fresh = transactions.filter(edit => !known().has(edit.operationId));
@@ -61,7 +62,10 @@ beforeEach(() => {
     getOwnPropertyDescriptor: (_target, key) => items.has(String(key)) ? { enumerable: true, configurable: true } : undefined,
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  keepUnsentFor('');
+  vi.unstubAllGlobals();
+});
 
 describe('opening a draft', () => {
   it('starts from the engine lines when nothing was ever saved', async () => {
@@ -206,5 +210,43 @@ describe('engine lines that arrive after a line was drawn in their layer', () =>
     ] } });
     expect(Object.values(state.doc.lines).filter(item => item.layer === 'observed_road_edges').map(item => item.id).sort())
       .toEqual(['l1', 'observed_road_edges:1']);
+  });
+});
+
+describe('several people', () => {
+  it.each([423, 403])('keeps earlier edits in the browser while the server refuses them (%i), and sends them later', async status => {
+    const server = fakeServer();
+    keepUnsent(RUN, 'old', move(session('old'), 1).pending);
+    server.refuses = status;
+    expect(await openDraft(RUN, 'new')).toMatchObject({ draft: null, pending: [], conflict: false, unusable: false, held: 'Sara is editing this drawing.' });
+    expect(readUnsent()).toHaveLength(1);
+    server.refuses = 0;
+    expect(await openDraft(RUN, 'newer')).toMatchObject({ held: null });
+    expect(server.saved).toHaveLength(1);
+    expect(readUnsent()).toEqual([]);
+  });
+
+  it('never sends the unsent edits of someone else who used this browser', () => {
+    const { pending } = move(session('old'), 1);
+    keepUnsentFor('sara');
+    keepUnsent(RUN, 'old', pending);
+    keepUnsentFor('tom');
+    expect(readUnsent()).toEqual([]);
+    keepUnsentFor('sara');
+    expect(readUnsent()).toMatchObject([{ runId: RUN, transactions: pending }]);
+  });
+
+  it('changes nothing in a read-only drawing, but still loads it', () => {
+    const edited = move(session('s'), 1);
+    const state = editorReducer(edited, { type: 'set-read-only', readOnly: true });
+    expect(move(state, 1)).toBe(state);
+    for (const type of ['undo', 'delete-selection'] as const) {
+      expect(editorReducer({ ...state, selection: { lineIds: [ID], vertices: {} } }, { type }).doc).toBe(state.doc);
+    }
+    expect(editorReducer(state, { type: 'revert', extracted: base })).toBe(state);
+    const other = editorReducer(state, { type: 'begin', runId: RUN, session: 't', draft: { doc: base, savedAt: null } });
+    expect(other).toMatchObject({ readOnly: true, pending: [] });
+    expect(other.doc).toBe(base);
+    expect(move(editorReducer(other, { type: 'set-read-only', readOnly: false }), 1).pending).toHaveLength(1);
   });
 });
