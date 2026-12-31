@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, CopyPlus, FileText, FolderOpen, Lock, Pencil, Plus, Share2, Users, type LucideIcon } from 'lucide-react';
+import { Archive, ArchiveRestore, CopyPlus, FileText, FolderOpen, Lock, Pencil, Plus, Share2, StickyNote, Users, type LucideIcon } from 'lucide-react';
 import { includesAccess, type DrawingSummary, type ProjectSummary } from '../../../../shared/projects/project-api';
 import { Badge, Button, Card, CheckboxField, Notice, SearchInput, Skeleton, SkeletonRegion, Spinner, Tooltip } from '../../../shared/ui';
 import { archiveDrawing, archiveProject } from '../api/projects-api';
@@ -35,9 +35,11 @@ interface ProjectsPageProps {
   onOpen(id: string): void;
   /** Start an extraction that is saved in the chosen project. */
   onExtract(): void;
+  /** Show the notes, files and links of a project. */
+  onNotes(projectId: string): void;
 }
 
-export function ProjectsPage({ openId, busy, problem: openProblem, onOpen, onExtract }: ProjectsPageProps) {
+export function ProjectsPage({ openId, busy, problem: openProblem, onOpen, onExtract, onNotes }: ProjectsPageProps) {
   const { projects, problem, reload, chooseTarget } = useProjects();
   const [query, setQuery] = useState(''), [showArchived, setShowArchived] = useState(false);
   const [dialog, setDialog] = useState<OpenDialog | null>(null), [failed, setFailed] = useState<string | null>(null);
@@ -122,6 +124,7 @@ export function ProjectsPage({ openId, busy, problem: openProblem, onOpen, onExt
               <span className="text-2xs text-surface-500">{accessText(project)}</span>
               <div className="ml-auto flex flex-wrap gap-1.5">
                 {!project.archived && includesAccess(project.access, 'editor') && <Button size="xs" variant="secondary" onClick={() => { chooseTarget(project.id); onExtract(); }}><Plus size={12} aria-hidden="true" /> New drawing</Button>}
+                <Button size="xs" variant="secondary" onClick={() => onNotes(project.id)}><StickyNote size={12} aria-hidden="true" /> Notes and links</Button>
                 {project.access === 'owner' && <>
                   {!project.archived && <>
                     <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'project', project })}><Pencil size={12} aria-hidden="true" /> Details</Button>

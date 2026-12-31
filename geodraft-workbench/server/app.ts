@@ -26,6 +26,12 @@ import { registerDraftController } from './modules/drafts/draft-controller.ts';
 import { FileDraftStore } from './modules/drafts/file-draft-store.ts';
 import { importJournals } from './modules/drafts/import-journals.ts';
 import { PostgresDraftStore } from './modules/drafts/postgres-draft-store.ts';
+import { FileStore } from './modules/notes/file-store.ts';
+import { LinkStore } from './modules/notes/link-store.ts';
+import { registerNoteController } from './modules/notes/note-controller.ts';
+import { NoteStore } from './modules/notes/note-store.ts';
+import { registerReferenceController } from './modules/references/reference-controller.ts';
+import { ReferenceStore } from './modules/references/reference-store.ts';
 import { HttpPlatEngine } from './modules/plats/http-plat-engine.ts';
 import { registerPlatController } from './modules/plats/plat-controller.ts';
 import { FileRunArtifacts } from './modules/runs/file-run-artifacts.ts';
@@ -55,6 +61,7 @@ export async function createApp(config: ServerConfig) {
   installRequestGuard(app, config.webOrigin);
   installErrorReplies(app);
   app.decorateRequest('user', null);
+  app.decorateRequest('access', null);
   app.get('/health', async () => ({ status: 'ok' }));
 
   const engine = new EngineClient(config.engineUrl);
@@ -88,6 +95,8 @@ export async function createApp(config: ServerConfig) {
     checkpoints = new CheckpointStore(database, drafts);
     registerCheckpointController(app, { checkpoints });
     registerSectionController(app, { sections: new SectionStore(database) });
+    await registerNoteController(app, { notes: new NoteStore(database), files: new FileStore(database, config.attachmentsDirectory), links: new LinkStore(database, projects) });
+    registerReferenceController(app, { references: new ReferenceStore(database, { projects, drafts, checkpoints }) });
     // Do not wait, so that the server can start before the database.
     database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again with the next request.'));
   }

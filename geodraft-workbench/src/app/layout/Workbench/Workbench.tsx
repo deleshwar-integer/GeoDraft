@@ -1,10 +1,13 @@
 import { ParcelPreview } from '../../../modules/run/components/ParcelPreview';
 import { useEffect, useMemo, useState } from 'react';
+import { Grid2x2, Link2, StickyNote } from 'lucide-react';
 import { BasePointLayer, BoundaryDrawLayer } from '../../../modules/boundary';
 import { MapViewControls, EditorLayer, EDITABLE_LAYERS } from '../../../modules/editor';
 import { FieldOverlay, useField } from '../../../modules/field';
 import { LayerLoadingStatus, LayerOverlays, LayerPanel, ROAD_LAYER, useBoundaryBounds } from '../../../modules/layers';
-import { MapCanvas, MapToolbar, StreetView, type BasemapId } from '../../../modules/map';
+import { MapCanvas, MapToolbar, StreetView, type BasemapId, type ToolbarCard } from '../../../modules/map';
+import { NotesLayer, NotesPanel, useNotes } from '../../../modules/notes';
+import { ReferencesLayer, ReferencesPanel, useReferences } from '../../../modules/references';
 import { useRun } from '../../../modules/run';
 import { SectionsLayer, SectionsPanel, useSections } from '../../../modules/sections';
 import { CadBaseLayer, DraftedObjects, DraftingFrame, DraftingLayer, useDraftedLayers, useRoadToolsActive, useWorkspace } from '../../../modules/smart-drafting';
@@ -42,7 +45,14 @@ export function Workbench({ editorActive, draftingActive, step, basemap, onBasem
   const draftedLayers = useDraftedLayers();
   const roadTools = useRoadToolsActive(draftingActive);
   const editing = editorActive || roadTools;
-  const { workspace } = useWorkspace(), { available: hasSections, current: section, panelRequests } = useSections();
+  const { workspace } = useWorkspace(), { available: hasSections, current: section, panelRequests: sectionRequests } = useSections();
+  const { available: hasNotes, notes, panelRequests: noteRequests } = useNotes(), { available: hasReferences, panelRequests: referenceRequests } = useReferences();
+  const openNotes = notes?.filter(note => !note.resolved).length ?? 0;
+  const cards = useMemo(() => showScan ? [] : [
+    ...(hasSections ? [{ id: 'sections', name: 'Sections', label: section?.name, icon: Grid2x2, requests: sectionRequests, content: (close: () => void) => <SectionsPanel onLeave={close} /> } satisfies ToolbarCard] : []),
+    ...(hasNotes ? [{ id: 'notes', name: 'Notes', label: openNotes ? `Notes (${openNotes})` : undefined, icon: StickyNote, requests: noteRequests, content: (close: () => void) => <NotesPanel onLeave={close} /> } satisfies ToolbarCard] : []),
+    ...(hasReferences ? [{ id: 'references', name: 'References', icon: Link2, requests: referenceRequests, content: (close: () => void) => <ReferencesPanel onLeave={close} /> } satisfies ToolbarCard] : []),
+  ], [showScan, hasSections, section?.name, sectionRequests, hasNotes, openNotes, noteRequests, hasReferences, referenceRequests]);
   // The editor draws the road lines itself, clipping replaces the plain mapped roads, and Drafting draws the outlines it changed.
   const handledElsewhere = useMemo(() => [...EDITABLE_LAYERS, ...(clipping ? [ROAD_LAYER] : []), ...draftedLayers], [clipping, draftedLayers]);
 
@@ -63,11 +73,13 @@ export function Workbench({ editorActive, draftingActive, step, basemap, onBasem
           <DraftedObjects />
           <DraftingLayer active={draftingActive} />
           <SectionsLayer />
+          <ReferencesLayer />
+          <NotesLayer />
         </>}
         <StreetView measurement={{ lines: measurementLines, survey: scan?.map, basemap: basemap === 'google' ? 'google' : 'satellite' }} />
         <MapToolbar basemap={basemap} onBasemapChange={onBasemapChange} expanded={expanded}
           onToggleExpanded={onToggleExpanded} fitBounds={showScan ? null : fitBounds} measurementRoadPaths={measurementRoadPaths}
-          sections={hasSections && !showScan ? { label: section?.name ?? 'Sections', requests: panelRequests, content: close => <SectionsPanel onLeave={close} /> } : undefined}
+          cards={cards}
           layers={<>
             <LayerPanel editable={EDITABLE_LAYERS} />
             <div className="border-t border-edge pt-1"><ClipToggle /></div>

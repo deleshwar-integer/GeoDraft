@@ -144,6 +144,8 @@ export function* save(ctx: CommandContext): Run { ctx.say(ctx.host.save() ? 'Edi
 export function* saveAs(ctx: CommandContext): Run { ctx.say(ctx.host.saveAs() ? 'Name the copy.' : 'This drawing cannot be copied. You need edit access to its project.'); }
 export function* checkpoint(ctx: CommandContext): Run { ctx.say(ctx.host.makeCheckpoint() ? 'Name the checkpoint.' : 'You cannot make a checkpoint here. You need edit access to the project of this drawing.'); }
 export function* section(ctx: CommandContext): Run { ctx.say(ctx.host.showSections() ? 'Choose a section, or make one.' : 'There are no sections on this server.'); }
+export function* note(ctx: CommandContext): Run { ctx.say(ctx.host.writeNote() ? 'Write the note.' : 'There are no notes on this server.'); }
+export function* references(ctx: CommandContext): Run { ctx.say(ctx.host.showReferences() ? 'Attach a drawing, or change one that is shown.' : 'There are no references on this server.'); }
 export function* open(ctx: CommandContext): Run { ctx.say(ctx.host.openDrawings() ? 'Choose a drawing.' : 'There is no list of drawings on this server.'); }
 export function* analyze(ctx: CommandContext): Run {
   ctx.say(ctx.selection.length ? `Analysing ${ctx.selection.length} selected lines.` : 'Analysing the visible area.');

@@ -1,7 +1,7 @@
 import {
   Activity, AlignHorizontalJustifyStart, ArrowLeftRight, BetweenHorizontalStart, BookmarkPlus, Circle, CircleSlash2, Combine, Copy, CopyPlus, CornerUpRight, Crosshair, Eraser, FlipHorizontal2, FolderOpen, GitCompare, Grid2x2, Layers,
   Lock, Magnet, Merge, Minus, Move, Plus, Radius, Redo2, RefreshCw, RotateCw, Ruler, RulerDimensionLine, Save, Scaling, Scissors, Slash, Spline, Split, SquareDashed,
-  StretchHorizontal, Tangent, Undo2, UnfoldHorizontal, Waves, ZoomIn, type LucideIcon,
+  Link2, StickyNote, StretchHorizontal, Tangent, Undo2, UnfoldHorizontal, Waves, ZoomIn, type LucideIcon,
 } from 'lucide-react';
 import { ALWAYS_ON, onByDefault } from '../../../../shared/settings/tool-access';
 import { ROAD_TOOL_ICONS } from '../../editor/lib/road-tool-icons';
@@ -15,7 +15,7 @@ const ICONS: Record<string, LucideIcon> = {
   ADDVERTEX: Plus, DELVERTEX: CircleSlash2, LOCKVERTEX: Lock, SEGARC: Tangent,
   VSNAP: Magnet, DEFORM: Waves, PAIRSHIFT: ArrowLeftRight, CURVEFIT: Slash, ANALYZE: Activity,
   DIST: Ruler, AREA: SquareDashed, ID: Crosshair, DIMALIGNED: RulerDimensionLine,
-  ZOOM: ZoomIn, REGEN: RefreshCw, LAYER: Layers, UNDO: Undo2, REDO: Redo2, SAVE: Save, SAVEAS: CopyPlus, CHECKPOINT: BookmarkPlus, SECTION: Grid2x2, OPEN: FolderOpen, [COMPARE_TOOL]: GitCompare,
+  ZOOM: ZoomIn, REGEN: RefreshCw, LAYER: Layers, UNDO: Undo2, REDO: Redo2, SAVE: Save, SAVEAS: CopyPlus, CHECKPOINT: BookmarkPlus, SECTION: Grid2x2, NOTE: StickyNote, XREF: Link2, OPEN: FolderOpen, [COMPARE_TOOL]: GitCompare,
   ...ROAD_TOOL_ICONS,
 };
 export const toolIcon = (name: string): LucideIcon => ICONS[name] ?? Minus;

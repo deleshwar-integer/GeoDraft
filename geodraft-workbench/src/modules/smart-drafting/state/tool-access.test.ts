@@ -86,7 +86,7 @@ describe('saving tool access', () => {
   it('starts with the road editing tools, FILLET, VSNAP, the layer list, undo, redo and save, also when the settings cannot be read', async () => {
     const access = new ToolAccess({ read: async () => { throw new Error('No connection.'); }, save: vi.fn() });
     const on = () => DRAFTING_TOOLS.map(tool => tool.name).filter(name => !access.store.get().disabled.has(name));
-    const expected = [...ROAD_TOOLS.map(tool => tool.name), 'FILLET', 'VSNAP', 'LAYER', 'UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'OPEN'];
+    const expected = [...ROAD_TOOLS.map(tool => tool.name), 'FILLET', 'VSNAP', 'LAYER', 'UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'NOTE', 'XREF', 'OPEN'];
     expect(on()).toEqual(expected);
     await access.load();
     expect(access.store.get().status).toBe('failed');

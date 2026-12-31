@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { includesAccess, type SectionsView } from '../../../../shared/projects/project-api';
+import { includesAccess, type AccessLevel, type SectionsView } from '../../../../shared/projects/project-api';
 import type { Section, SectionArea, SectionChanges } from '../../../../shared/sections/section-api';
 import type { LngLat } from '../../../shared/types/geo';
 import { useEditing, useEditor, usePreview } from '../../editor';
@@ -23,6 +23,8 @@ interface SectionsContextValue {
   problem: string | null;
   reload(): Promise<void>;
   mayEdit: boolean;
+  /** Whether this person may say how far a section is. */
+  mayReview: boolean;
   /** Returns whether it worked. `problem` says why not. */
   change(changes: SectionChanges): Promise<boolean>;
   /** The DA boundary, or null while it is not loaded. */
@@ -93,7 +95,8 @@ export function SectionsProvider({ children }: { children: ReactNode }) {
   const own = loaded?.drawingId === drawingId ? loaded.sections : null;
   const sections = preview?.sections ?? own;
   const current = sections?.find(section => section.id === view.current) ?? null;
-  const mayEdit = available && !preview && !!editing && includesAccess(editing.access, 'editor');
+  const mayDo = (access: AccessLevel) => available && !preview && !!editing && includesAccess(editing.access, access);
+  const mayEdit = mayDo('editor'), mayReview = mayDo('reviewer');
   useEffect(() => { if (!mayEdit) draw(null); }, [mayEdit, drawingId]);
 
   const open = useCallback((section: Section | null) => {
@@ -126,8 +129,8 @@ export function SectionsProvider({ children }: { children: ReactNode }) {
   const boundary = layers.find(layer => layer.entry.name === 'boundary.geojson')?.data;
   const whole = useMemo(() => projectArea(boundary, doc.drafting), [boundary, doc.drafting]);
   const showPanel = useCallback(() => setPanelRequests(count => count + 1), []);
-  const value = useMemo(() => ({ available, sections, problem, reload, mayEdit, change, projectArea: whole, view, current, open, setView, target, drawing, draw, finish, dialog, openDialog, panelRequests, showPanel }),
-    [available, sections, problem, reload, mayEdit, change, whole, view, current, open, setView, target, drawing, finish, dialog, panelRequests, showPanel]);
+  const value = useMemo(() => ({ available, sections, problem, reload, mayEdit, mayReview, change, projectArea: whole, view, current, open, setView, target, drawing, draw, finish, dialog, openDialog, panelRequests, showPanel }),
+    [available, sections, problem, reload, mayEdit, mayReview, change, whole, view, current, open, setView, target, drawing, finish, dialog, panelRequests, showPanel]);
   return <SectionsContext.Provider value={value}>{children}</SectionsContext.Provider>;
 }
 

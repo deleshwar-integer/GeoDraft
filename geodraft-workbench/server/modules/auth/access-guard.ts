@@ -26,6 +26,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Null on public routes when nobody is signed in, and always when there is no login. */
     user: CurrentUser | null;
+    /** What the person may do in the project that the address names. Null on other routes. */
+    access: AccessLevel | null;
   }
 }
 
@@ -88,6 +90,7 @@ export function installAccessGuard(app: FastifyInstance, { people, projects, sec
     if (!access) return problem(reply, 404, NOT_FOUND);
     const needed = Object.values(rule)[0] as AccessLevel;
     if (!includesAccess(access, needed)) return problem(reply, 403, TOO_LOW[needed]);
+    request.access = access;
   });
 
   app.addHook('preHandler', async (request, reply) => {

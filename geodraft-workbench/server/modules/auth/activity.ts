@@ -4,7 +4,8 @@ export interface Activity {
   userId: string | null;
   action: 'signed-in' | 'signed-out' | 'invited' | 'invitation-cancelled' | 'person-changed' | 'project-created' | 'project-changed'
     | 'member-changed' | 'admin-access' | 'editing-taken-over' | 'exported'
-    | 'drawing-renamed' | 'drawing-copied' | 'archived' | 'unarchived' | 'checkpoint-made' | 'restored' | 'sections-changed';
+    | 'drawing-renamed' | 'drawing-copied' | 'archived' | 'unarchived' | 'checkpoint-made' | 'restored' | 'sections-changed'
+    | 'note-added' | 'note-changed' | 'file-added' | 'file-removed' | 'links-changed' | 'references-changed';
   projectId?: string;
   drawingId?: string;
   details?: object;

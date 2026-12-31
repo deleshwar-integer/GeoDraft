@@ -1,7 +1,7 @@
 import { addVertex, curveFit, deform, deleteVertex, lockVertex, pairShift, segmentArc, snapVertices } from './correct';
 import { chamfer, fillet } from './corners';
 import { breakLine, extend, join, offset, polylineEdit, trim } from './cut';
-import { alignedDimension, analyze, area, checkpoint, distance, identify, layers, open, redo, regenerate, save, saveAs, section, undo, zoom } from './inquire';
+import { alignedDimension, analyze, area, checkpoint, distance, identify, layers, note, open, redo, references, regenerate, save, saveAs, section, undo, zoom } from './inquire';
 import { align, copy, erase, mirrorCommand, move, rotateCommand, scaleCommand, stretch } from './modify';
 import type { CommandContext, Run } from './prompt';
 
@@ -78,6 +78,8 @@ export const COMMANDS: readonly CommandDefinition[] = [
   define('SAVEAS', [], 'View', saveAs, 'Save the drawing as a copy with another name', 'Nothing', [], { ...instant, keys: 'Ctrl+Shift+S' }),
   define('CHECKPOINT', [], 'View', checkpoint, 'Keep the drawing as it is now, to come back to later', 'Nothing', [], { ...instant }),
   define('SECTION', [], 'View', section, 'Divide the drawing into sections, and open, hide or lock them', 'Nothing', [], { ...instant }),
+  define('NOTE', [], 'View', note, 'Write a note about the drawing, a section or a place', 'Nothing', [], { ...instant }),
+  define('XREF', ['XR'], 'View', references, 'Show other drawings underneath, read-only', 'Nothing', [], { ...instant }),
   define('OPEN', [], 'View', open, 'Go to the list of projects and drawings', 'Nothing', [], { ...instant, keys: 'Ctrl+O' }),
 ];
 

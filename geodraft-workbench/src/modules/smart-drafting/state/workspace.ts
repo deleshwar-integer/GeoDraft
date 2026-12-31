@@ -42,7 +42,7 @@ export interface WorkspacePorts {
 }
 
 /** All return false when they are not possible now. */
-export interface FileActions { open(): boolean; saveAs(): boolean; checkpoint(): boolean; sections(): boolean }
+export interface FileActions { open(): boolean; saveAs(): boolean; checkpoint(): boolean; sections(): boolean; note(): boolean; references(): boolean }
 
 /** The map, as far as the workspace needs it. */
 export interface ViewPort {
@@ -257,6 +257,8 @@ export class DraftingWorkspace implements SessionHost {
   saveAs = () => this.files?.saveAs() ?? false;
   makeCheckpoint = () => this.files?.checkpoint() ?? false;
   showSections = () => this.files?.sections() ?? false;
+  writeNote = () => this.files?.note() ?? false;
+  showReferences = () => this.files?.references() ?? false;
   zoom = (target: ZoomTarget) => this.view?.zoom(target);
   regenerate = () => this.view?.regenerate();
   showTab = (tab: InspectorTab) => {

@@ -70,6 +70,9 @@ export interface SessionHost {
   makeCheckpoint(): boolean;
   /** Show the sections. Returns false when the drawing cannot have any. */
   showSections(): boolean;
+  /** Write a note, or show the notes to someone who cannot add one. Returns false when there are none on this server. */
+  writeNote(): boolean;
+  showReferences(): boolean;
   zoom(target: ZoomTarget): void;
   regenerate(): void;
   /** Open or close the list of layers. Returns whether it is open now. */
@@ -196,7 +199,7 @@ export class DraftingSession {
       area: squareMetres => formatArea(squareMetres, host.unit()),
       position: p => session.describePosition(p),
       host: {
-        undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), openDrawings: () => host.openDrawings(), saveAs: () => host.saveAs(), makeCheckpoint: () => host.makeCheckpoint(), showSections: () => host.showSections(), zoom: target => host.zoom(target),
+        undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), openDrawings: () => host.openDrawings(), saveAs: () => host.saveAs(), makeCheckpoint: () => host.makeCheckpoint(), showSections: () => host.showSections(), writeNote: () => host.writeNote(), showReferences: () => host.showReferences(), zoom: target => host.zoom(target),
         regenerate: () => host.regenerate(), toggleLayers: () => host.toggleLayers(), analyze: ids => host.analyze(ids),
       },
     };
@@ -259,7 +262,7 @@ export class DraftingSession {
     if (!this.registry.allows(command)) { this.say(`${command.name} is switched off by the administrator.`, 'error'); return; }
     if (this.run && !command.transparent) this.cancel(false);
     if (log) this.say(command.name, 'command');
-    if (!command.transparent && !['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'OPEN'].includes(command.name)) this.lastCommand = command;
+    if (!command.transparent && !['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'NOTE', 'XREF', 'OPEN'].includes(command.name)) this.lastCommand = command;
     this.launch(command.name, command.run(this.context));
   }
 

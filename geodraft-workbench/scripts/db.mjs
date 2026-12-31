@@ -1,8 +1,8 @@
 // The workbench database: node scripts/db.mjs start | stop | backup [file] | restore <file> | export-drafts <folder> | make-admin <email> <name>
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { databaseUrl } from '../server/config.ts';
+import { attachmentsDirectory, databaseUrl } from '../server/config.ts';
 import { Database } from '../server/database/database.ts';
 import { makeAdmin } from '../server/modules/auth/people-store.ts';
 import { journalPath, journalText } from '../server/modules/drafts/draft-journal.ts';
@@ -23,6 +23,9 @@ function requireCompose(tool) {
   if (process.env.DATABASE_URL) throw new Error(`DATABASE_URL points to a server of your own. Use ${tool} on that server.`);
 }
 
+/** Files that people added are kept beside the dump. */
+const filesOf = dump => `${dump}.files`;
+
 function backup(target) {
   requireCompose('pg_dump');
   const file = resolve(target ?? resolve(backups, `geodraft-${new Date().toISOString().replace(/[:.]/g, '-')}.dump`));
@@ -39,6 +42,8 @@ function backup(target) {
     throw error;
   }
   closeSync(output);
+  // After the dump, so that no file it names is missing.
+  if (existsSync(attachmentsDirectory())) cpSync(attachmentsDirectory(), filesOf(file), { recursive: true });
   renameSync(partial, file);
   console.log(`Backup: ${file} (${Math.ceil(statSync(file).size / 1024)} KB)`);
 }
@@ -54,6 +59,8 @@ function restore(source) {
   } finally {
     closeSync(input);
   }
+  // A file never changes under its id, so one that is still there is left alone.
+  if (existsSync(filesOf(resolve(source)))) cpSync(filesOf(resolve(source)), attachmentsDirectory(), { recursive: true, force: false });
   console.log('Restored. Restart the workbench server.');
 }
 
