@@ -1,5 +1,6 @@
 import Fastify, { LogController } from 'fastify';
 import type { ServerConfig } from './config.ts';
+import { Database, installDatabaseErrors } from './database/database.ts';
 import { installRequestLog, prettyLogStream, prettyLogsEnabled } from './http/dev-logging.ts';
 import { EngineClient } from './http/engine-client.ts';
 import { installRequestGuard } from './http/request-guard.ts';
@@ -10,6 +11,8 @@ import { registerCrsController } from './modules/crs/crs-controller.ts';
 import { HttpCrsEngine } from './modules/crs/http-crs-engine.ts';
 import { registerDraftController } from './modules/drafts/draft-controller.ts';
 import { FileDraftStore } from './modules/drafts/file-draft-store.ts';
+import { importJournals } from './modules/drafts/import-journals.ts';
+import { PostgresDraftStore } from './modules/drafts/postgres-draft-store.ts';
 import { HttpPlatEngine } from './modules/plats/http-plat-engine.ts';
 import { registerPlatController } from './modules/plats/plat-controller.ts';
 import { FileRunArtifacts } from './modules/runs/file-run-artifacts.ts';
@@ -39,7 +42,17 @@ export async function createApp(config: ServerConfig) {
   const engine = new EngineClient(config.engineUrl);
   const artifacts = new FileRunArtifacts(config.runsDirectory);
   registerRunController(app, { engine: new HttpRunEngine(engine), artifacts });
-  registerDraftController(app, { drafts: new FileDraftStore(config.draftsDirectory, artifacts) });
+  if (config.draftStorage === 'files') {
+    registerDraftController(app, { drafts: new FileDraftStore(config.draftsDirectory, artifacts) });
+  } else {
+    const notCopied = new Set<string>();
+    const database = new Database(config.databaseUrl, client => importJournals(client, config.draftsDirectory, notCopied, app.log));
+    app.addHook('onClose', () => database.close());
+    installDatabaseErrors(app);
+    registerDraftController(app, { drafts: new PostgresDraftStore(database, artifacts, notCopied) });
+    // Do not wait: the rest of the workbench also works without the database.
+    database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again when a drawing is opened.'));
+  }
   const tools = new SqliteToolAccess(config.settingsFile);
   app.addHook('onClose', async () => tools.close());
   registerToolAccessController(app, { tools });

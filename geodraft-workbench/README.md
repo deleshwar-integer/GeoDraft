@@ -116,14 +116,33 @@ A run has one draft, shared by everyone who opens the run on that server. Nothin
   { "type": "MOVE_VERTICES", "featureId": "plat_boc_edges:122", "vertices": [{ "id": "v3", "before": [-80.84012, 35.22959], "after": [-80.84010, 35.22960] }] } ] }
 ```
 
-- `POST /api/runs/:id/draft` takes `{ "transactions": [...] }`. The server applies them to the saved drawing and answers with the new `revision` and the `acknowledged` operation IDs. It saves nothing and answers 409 when `baseRevision` or any previous value does not match the saved drawing. An operation sent twice is saved once.
-- `GET /api/runs/:id/draft` returns `{ revision, savedAt, reverted, document }`. `document` is null until the first edit. `?revision=N` returns the drawing as it was then; revision 0 is what the engine extracted.
+- `POST /api/drawings/:id/draft` takes `{ "transactions": [...] }`. The server applies them to the saved drawing and answers with the new `revision` and the `acknowledged` operation IDs. It saves nothing and answers 409 when `baseRevision` or any previous value does not match the saved drawing. An operation sent twice is saved once.
+- `GET /api/drawings/:id/draft` returns `{ revision, savedAt, reverted, document }`. `document` is null until the first edit. `?revision=N` returns the drawing as it was then; revision 0 is what the engine extracted.
 - Undo, redo and **Discard all edits** are edits too. The revision only goes up, so a result worked out on an older drawing can always be recognised (`lib/result-basis.ts`).
 - Edits the server has not acknowledged stay in the browser's local storage under `geodraft:unsent:<run id>:<session>` and are sent again, also after the page was closed.
 - When the draft was changed in another window, the Edit tab keeps your drawing on screen, stops saving, and asks whether to save your drawing over the other one or to drop your latest edits. It never merges the two by itself.
 - Whole drawings that older versions kept in the browser (`geodraft:draft:<run id>`) become the first saved edit when the run is opened.
 
-Each draft is one file, `<run id>.jsonl`, in `automation_tool/output/geodraft_drafts` (change it with `GEODRAFT_DRAFTS`). Its first line is the drawing the edits started from and every other line is one edit with its time. Only one API process may write to the folder.
+The first drawing of a run has the id of the run, so `:id` is the run ID there.
+
+### Database
+
+Drawings are kept in PostgreSQL 17. `pnpm dev` starts it in Docker on `127.0.0.1:5434` (`compose.yaml`) and writes a random password to `.env` the first time. The server applies the numbered files in `server/database/migrations` when it starts. Never change a migration that others have; add the next number.
+
+| Command | Does |
+| --- | --- |
+| `pnpm db:start`, `pnpm db:stop` | Start or stop the database. Stopping keeps the data |
+| `pnpm db:backup [file]` | Save the database to a file, by default in `automation_tool/output/backups` |
+| `pnpm db:restore <file>` | Back up the present database, then replace it with the file |
+| `pnpm db:export-drafts <folder>` | Write the edited drawings as files again |
+
+A backup holds the edits, not the engine's run files. Copy `automation_tool/output` for those.
+
+To use another PostgreSQL server, set `DATABASE_URL` in `.env`. Then back it up with its own tools.
+
+Drafts from before the database, `<run id>.jsonl` in `automation_tool/output/geodraft_drafts` (`GEODRAFT_DRAFTS`), are copied into it when the server starts, compared with the original and left where they are. A draft that cannot be copied is reported in the log, and its drawing does not open until that is solved. To go back to files, export the drafts to an empty folder, then set `GEODRAFT_DRAFT_STORAGE=files` and point `GEODRAFT_DRAFTS` to that folder.
+
+The database tests use a database of their own, `geodraft_test`, and are skipped with a warning when PostgreSQL is not running.
 
 Why editing and saving work this way, with measurements and known limits: [docs/stage-1-report.md](docs/stage-1-report.md).
 
@@ -176,7 +195,7 @@ Browser / WebView → HTTPS ingress
 1. **Web:** Run `pnpm install`, `pnpm build:wasm`, and `pnpm build:web`. Publish the contents of `dist/` at the root of a static site. Serve `.wasm` as `application/wasm`. The browser uses relative `/api` URLs, so the same build can move between environments.
 2. **API:** Deploy the workbench source with Node 24+, run `pnpm install --prod` and `pnpm start:api`. API-only mode works without `dist/`. Run `pnpm check:api` in CI after a full `pnpm install`. The service provides `/health` internally.
 3. **Ingress:** Route `/api/*` to Fastify while keeping the path and original `Host` header. Route web files to the static host. Use one public HTTPS origin, such as `https://geodraft.example.com`, and set `GEODRAFT_WEB_ORIGIN` to that value for Fastify.
-4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ. Set `GEODRAFT_DRAFTS` to a folder Fastify can write to and that you back up: it holds the engineers' edits. Run one Fastify process per drafts folder. Set `GEODRAFT_SETTINGS` to the SQLite file for the [admin settings](#admin-settings), on a disk that is kept and backed up.
+4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ. Set `DATABASE_URL` to a PostgreSQL 17 database that you back up: it holds the engineers' edits. Set `GEODRAFT_SETTINGS` to the SQLite file for the [admin settings](#admin-settings), on a disk that is kept and backed up.
 
 Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (default `127.0.0.1:4173`). Set the host to the private service interface if ingress runs on a different machine. Put shared internal deployments behind authenticated ingress. Per-job authorization and durable run orchestration are still pending.
 

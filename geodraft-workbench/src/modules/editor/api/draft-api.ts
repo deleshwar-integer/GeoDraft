@@ -2,7 +2,7 @@ import type { SavedDraft, SaveReply, SaveRequest } from '../../../../shared/draf
 import type { DraftTransaction } from '../../../../shared/draft/draft-transactions';
 import { ApiError, errorMessage, requestJson } from '../../../shared/lib/http';
 
-const draftUrl = (runId: string) => `/api/runs/${encodeURIComponent(runId)}/draft`;
+const draftUrl = (runId: string) => `/api/drawings/${encodeURIComponent(runId)}/draft`;
 
 /** The saved draft of a run, or the drawing as it was at an earlier revision. Revision 0 is what the engine extracted. */
 export function readSavedDraft(runId: string, revision?: number): Promise<SavedDraft> {

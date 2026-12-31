@@ -6,7 +6,10 @@ export interface ServerConfig {
   listen: { host: string; port: number };
   engineUrl: URL;
   runsDirectory: string;
-  /** Where the workbench keeps the confirmed edits of each run. */
+  /** Where confirmed edits are kept: in PostgreSQL, or in one file per run as before there was a database. */
+  draftStorage: 'postgres' | 'files';
+  databaseUrl: string;
+  /** Drafts kept as files. With PostgreSQL they are copied into the database once and only read. */
   draftsDirectory: string;
   /** SQLite file with the administrator's settings. */
   settingsFile: string;
@@ -16,12 +19,22 @@ export interface ServerConfig {
   webDirectory?: string;
 }
 
+/** The server named by DATABASE_URL, or else the one in compose.yaml. */
+export function databaseUrl(env = process.env) {
+  return env.DATABASE_URL
+    || `postgres://geodraft:${encodeURIComponent(env.GEODRAFT_DB_PASSWORD ?? '')}@127.0.0.1:${env.GEODRAFT_DB_PORT || 5434}/geodraft`;
+}
+
 export function readServerConfig(env = process.env, args = process.argv.slice(2)): ServerConfig {
   const webOrigin = env.GEODRAFT_WEB_ORIGIN ? new URL(env.GEODRAFT_WEB_ORIGIN) : undefined;
   if (webOrigin && !['http:', 'https:'].includes(webOrigin.protocol)) {
     throw new Error('GEODRAFT_WEB_ORIGIN must be an HTTP or HTTPS origin.');
   }
+  const draftStorage = env.GEODRAFT_DRAFT_STORAGE || 'postgres';
+  if (draftStorage !== 'postgres' && draftStorage !== 'files') throw new Error('GEODRAFT_DRAFT_STORAGE must be postgres or files.');
   return {
+    draftStorage,
+    databaseUrl: databaseUrl(env),
     listen: {
       host: env.GEODRAFT_API_HOST || '127.0.0.1',
       port: Number(env.GEODRAFT_API_PORT || 4173),
