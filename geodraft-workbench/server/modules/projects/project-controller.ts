@@ -1,28 +1,47 @@
 import type { FastifyInstance } from 'fastify';
-import { ACCESS_LEVELS, type AccessLevel, type Visibility } from '../../../shared/projects/project-api.ts';
+import { ACCESS_LEVELS, DETAIL_LIMITS, type AccessLevel, type ProjectDetails, type Visibility } from '../../../shared/projects/project-api.ts';
 import { jsonObject } from '../../http/json-body.ts';
 import { problem } from '../../http/replies.ts';
 import { isUuid, type ProjectStore } from './project-store.ts';
+import { readText } from './project-text.ts';
 
-const NAME_LIMIT = 120;
 const isVisibility = (value: unknown): value is Visibility => value === 'private' || value === 'team';
-const readName = (value: unknown) => typeof value === 'string' && value.trim() && value.trim().length <= NAME_LIMIT ? value.trim() : null;
+
+/** The details that are in the body, or null when one of them cannot be used. */
+function readDetails(body: Record<string, unknown> | null): Partial<ProjectDetails> | null {
+  const details: Partial<ProjectDetails> = {};
+  for (const key of Object.keys(DETAIL_LIMITS) as (keyof ProjectDetails)[]) {
+    if (body?.[key] === undefined) continue;
+    const text = readText(body[key], DETAIL_LIMITS[key]);
+    if (text === null || (key === 'name' && !text)) return null;
+    details[key] = text;
+  }
+  return details;
+}
+const DETAILS_PROBLEM = `Enter a project name of up to ${DETAIL_LIMITS.name} characters, and shorten the other fields if they are very long.`;
 
 export function registerProjectController(app: FastifyInstance, { projects }: { projects: ProjectStore }) {
   app.get('/api/projects', { config: { access: 'user' } }, request => projects.list(request.user!));
 
   app.post('/api/projects', { config: { access: 'user' } }, async (request, reply) => {
-    const body = jsonObject(request.body), name = readName(body?.name), visibility = body?.visibility ?? 'private';
-    if (!name || !isVisibility(visibility)) return problem(reply, 400, `Enter a project name of up to ${NAME_LIMIT} characters.`);
-    return reply.code(201).send({ id: await projects.create(request.user!, name, visibility) });
+    const body = jsonObject(request.body), details = readDetails(body), visibility = body?.visibility ?? 'private';
+    if (!details?.name || !isVisibility(visibility)) return problem(reply, 400, DETAILS_PROBLEM);
+    return reply.code(201).send({ id: await projects.create(request.user!, { ...details, name: details.name }, visibility) });
   });
 
   app.post<{ Params: { id: string } }>('/api/projects/:id', { config: { access: { project: 'owner' } } }, async (request, reply) => {
-    const body = jsonObject(request.body), name = body?.name === undefined ? undefined : readName(body.name), visibility = body?.visibility;
-    if (name === null || (visibility !== undefined && !isVisibility(visibility)) || (!name && !visibility)) {
-      return problem(reply, 400, `Send a name of up to ${NAME_LIMIT} characters, or who can see the project.`);
+    const body = jsonObject(request.body), details = readDetails(body), visibility = body?.visibility;
+    if (!details || (visibility !== undefined && !isVisibility(visibility)) || (!Object.keys(details).length && !visibility)) {
+      return problem(reply, 400, DETAILS_PROBLEM);
     }
-    await projects.change(request.user!, request.params.id, { name, visibility: visibility as Visibility | undefined });
+    await projects.change(request.user!, request.params.id, { ...details, visibility: visibility as Visibility | undefined });
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/archive', { config: { access: { project: 'owner' } } }, async (request, reply) => {
+    const archived = jsonObject(request.body)?.archived;
+    if (typeof archived !== 'boolean') return problem(reply, 400, 'Say whether the project is archived.');
+    await projects.archive(request.user!, request.params.id, archived);
     return reply.code(204).send();
   });
 

@@ -10,13 +10,13 @@ import { SavingNotices } from './SavingNotices';
 
 /** Sidebar content for the Edit tab. */
 export function EditorPanel() {
-  const { runId } = useRun();
+  const { drawingId, runId } = useRun();
   const { runId: layersRunId, layers } = useLayers();
   const { state, dispatch } = useEditor();
   const saving = useSaving();
   const ready = !!runId && state.doc.layers.length > 0;
   // The engine draws these lines from field widths, so a run without them has nothing to wait for.
-  const nothingToEdit = !!runId && !ready && state.runId === runId && layersRunId === runId
+  const nothingToEdit = !!runId && !ready && state.drawingId === drawingId && layersRunId === runId
     && !layers.some(({ entry, loading, data, error }) => isEditableLayer(layerKey(entry.name)) && (loading || data || error));
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
@@ -29,7 +29,7 @@ export function EditorPanel() {
       <Skeleton className="h-16 w-full" />
     </SkeletonRegion>}
     {state.restoredFrom && <Notice tone="warn">
-      This drawing opened with your edits from {new Date(state.restoredFrom).toLocaleString()}.
+      This drawing opened with the edits saved {new Date(state.restoredFrom).toLocaleString()}.
     </Notice>}
     <SavingNotices />
 

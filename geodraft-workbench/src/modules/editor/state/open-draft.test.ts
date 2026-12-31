@@ -47,7 +47,7 @@ function fakeServer() {
 
 /** A browser session that has opened the engine's lines. */
 const session = (name: string, doc: EditorDocument = base): EditorState =>
-  editorReducer(initialEditorState, { type: 'begin', runId: RUN, session: name, draft: { doc, savedAt: null } });
+  editorReducer(initialEditorState, { type: 'begin', drawingId: RUN, session: name, draft: { doc, savedAt: null } });
 const move = (state: EditorState, dLat: number, id = ID) => editorReducer(state, { type: 'translate', vertices: { [id]: [0] }, dLng: 0, dLat });
 
 beforeEach(() => {
@@ -106,7 +106,7 @@ describe('opening a draft', () => {
     expect(server.saved).toHaveLength(1);
 
     // Saving this window's drawing over the other one is an ordinary edit on top of it.
-    const mine = editorReducer(initialEditorState, { type: 'begin', runId: RUN, session: 'new', draft: opened.draft, pending: opened.pending });
+    const mine = editorReducer(initialEditorState, { type: 'begin', drawingId: RUN, session: 'new', draft: opened.draft, pending: opened.pending });
     const kept = editorReducer(mine, { type: 'save-over', saved: server.at(1) });
     expect(drawing(kept.doc)).toEqual(drawing(left.doc));
     expect(drawing(applyTransactions(server.at(1), kept.pending))).toEqual(drawing(left.doc));
@@ -169,8 +169,8 @@ describe('edits waiting for the server', () => {
     expect(drawing(applyTransactions(base, state.pending))).toEqual(drawing(state.doc));
     expect(revisionOf(state.doc)).toBe(3);
     const ids = state.pending.slice(0, 2).map(edit => edit.operationId);
-    expect(editorReducer(state, { type: 'acknowledge', runId: 'b', operationIds: ids })).toBe(state);
-    expect(editorReducer(state, { type: 'acknowledge', runId: RUN, operationIds: ids }).pending).toHaveLength(1);
+    expect(editorReducer(state, { type: 'acknowledge', drawingId: 'b', operationIds: ids })).toBe(state);
+    expect(editorReducer(state, { type: 'acknowledge', drawingId: RUN, operationIds: ids }).pending).toHaveLength(1);
   });
 
   it('include going back to the extracted lines', () => {
@@ -233,7 +233,7 @@ describe('several people', () => {
     keepUnsentFor('tom');
     expect(readUnsent()).toEqual([]);
     keepUnsentFor('sara');
-    expect(readUnsent()).toMatchObject([{ runId: RUN, transactions: pending }]);
+    expect(readUnsent()).toMatchObject([{ drawingId: RUN, transactions: pending }]);
   });
 
   it('changes nothing in a read-only drawing, but still loads it', () => {
@@ -244,7 +244,7 @@ describe('several people', () => {
       expect(editorReducer({ ...state, selection: { lineIds: [ID], vertices: {} } }, { type }).doc).toBe(state.doc);
     }
     expect(editorReducer(state, { type: 'revert', extracted: base })).toBe(state);
-    const other = editorReducer(state, { type: 'begin', runId: RUN, session: 't', draft: { doc: base, savedAt: null } });
+    const other = editorReducer(state, { type: 'begin', drawingId: RUN, session: 't', draft: { doc: base, savedAt: null } });
     expect(other).toMatchObject({ readOnly: true, pending: [] });
     expect(other.doc).toBe(base);
     expect(move(editorReducer(other, { type: 'set-read-only', readOnly: false }), 1).pending).toHaveLength(1);

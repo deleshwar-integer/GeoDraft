@@ -6,7 +6,7 @@ import type { EditorLine } from './types';
 
 const line = (y: number): Omit<EditorLine, 'id'> => ({ layer: 'plat_boc_edges', points: [[0, y], [1, y]], properties: {}, manual: false });
 const doc = addLine(addLine(addLine(emptyDocument(), line(0)).doc, line(1)).doc, line(2)).doc;
-const start = editorReducer(initialEditorState, { type: 'begin', runId: 'r', session: 's', draft: { doc, savedAt: null } });
+const start = editorReducer(initialEditorState, { type: 'begin', drawingId: 'r', session: 's', draft: { doc, savedAt: null } });
 const move = (state: EditorState, id: string) => editorReducer(state, { type: 'translate', vertices: { [id]: [0] }, dLng: 0, dLat: 1 });
 
 describe('a result that took a while', () => {

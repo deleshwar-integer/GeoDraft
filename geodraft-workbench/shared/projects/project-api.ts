@@ -16,11 +16,27 @@ export interface DrawingSummary {
   ready: boolean;
   edits: number;
   updatedAt: string;
+  /** Hidden from the lists, but not deleted. */
+  archived: boolean;
+  /** When the person asking last opened it, or null. */
+  openedAt: string | null;
 }
 
-export interface ProjectSummary {
-  id: string;
+/** What a project is about. Only the name is required. */
+export interface ProjectDetails {
   name: string;
+  /** The company's own project number. */
+  number: string;
+  client: string;
+  location: string;
+  description: string;
+}
+
+/** The longest text of each. */
+export const DETAIL_LIMITS: Record<keyof ProjectDetails, number> = { name: 120, number: 60, client: 120, location: 200, description: 2000 };
+
+export interface ProjectSummary extends ProjectDetails {
+  id: string;
   visibility: Visibility;
   access: AccessLevel;
   /** False when the access comes from the project being open to the team, or from being an admin. */
@@ -28,12 +44,32 @@ export interface ProjectSummary {
   /** The project that takes this person's drawings when they choose no other. */
   personal: boolean;
   owners: string[];
+  archived: boolean;
   drawings: DrawingSummary[];
 }
 
 export interface ProjectMember extends Person {
   access: AccessLevel;
   active: boolean;
+}
+
+/** Where a person left a drawing. */
+export interface SavedView {
+  /** Longitude and latitude. */
+  center: [number, number];
+  zoom: number;
+  basemap: string;
+  /** The files of the visible layers. */
+  layers: string[];
+  step: string;
+}
+
+export interface OpenedDrawing {
+  id: string;
+  /** The extraction it is based on. Copies share it. */
+  runId: string;
+  /** Null when this person has not looked at it before. */
+  view: SavedView | null;
 }
 
 /** Who has a drawing open for editing. The others see it read-only. */

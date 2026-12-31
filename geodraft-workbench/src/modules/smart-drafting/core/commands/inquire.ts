@@ -141,6 +141,8 @@ export function* layers(ctx: CommandContext): Run { ctx.say(ctx.host.toggleLayer
 export function* undo(ctx: CommandContext): Run { const label = ctx.host.undo(); ctx.say(label ? `Undone: ${label}` : 'Nothing to undo.'); }
 export function* redo(ctx: CommandContext): Run { const label = ctx.host.redo(); ctx.say(label ? `Redone: ${label}` : 'Nothing to redo.'); }
 export function* save(ctx: CommandContext): Run { ctx.say(ctx.host.save() ? 'Edits saved.' : 'There is nothing new to save.'); }
+export function* saveAs(ctx: CommandContext): Run { ctx.say(ctx.host.saveAs() ? 'Name the copy.' : 'This drawing cannot be copied. You need edit access to its project.'); }
+export function* open(ctx: CommandContext): Run { ctx.say(ctx.host.openDrawings() ? 'Choose a drawing.' : 'There is no list of drawings on this server.'); }
 export function* analyze(ctx: CommandContext): Run {
   ctx.say(ctx.selection.length ? `Analysing ${ctx.selection.length} selected lines.` : 'Analysing the visible area.');
   ctx.host.analyze(ctx.selection);

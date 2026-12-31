@@ -12,5 +12,6 @@ export { EDITABLE_LAYERS, isEditableLayer, type EditableLayerId, type EditorDocu
 export { useRoadTool } from './hooks/useRoadTool';
 export { ROAD_TOOL_ICONS } from './lib/road-tool-icons';
 export { ROAD_TOOLS } from './lib/road-tools';
+export { SaveStatus } from './components/SaveStatus';
 export { SavingNotices } from './components/EditorPanel/SavingNotices';
 export { EditorProvider, useEditor, useSaving } from './state/EditorProvider';

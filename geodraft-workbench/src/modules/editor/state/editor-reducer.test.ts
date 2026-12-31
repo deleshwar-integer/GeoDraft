@@ -15,7 +15,7 @@ function run(actions: EditorAction[], from: EditorState = initialEditorState) {
 
 function loaded() {
   return run([
-    { type: 'begin', runId: 'r1', draft: null },
+    { type: 'begin', drawingId: 'r1', draft: null },
     { type: 'load-layer', layer: 'road_left_edges', data: lines([[0, 0], [1, 0], [2, 0]], [[0, 5], [1, 5]]) },
     { type: 'load-layer', layer: 'observed_road_edges', data: lines() },
   ]);
@@ -252,7 +252,7 @@ describe('editor reducer', () => {
 
     it('restores kept edits whole and loads the layers they do not cover from the engine', () => {
       const state = run([
-        { type: 'begin', runId: 'r1', draft },
+        { type: 'begin', drawingId: 'r1', draft },
         { type: 'load-layer', layer: 'road_right_edges', data: lines([[7, 7], [7, 6]]) },
       ]);
       expect(state.doc.lines['road_left_edges:1'].points[0]).toEqual([5, 0]);
@@ -268,7 +268,7 @@ describe('editor reducer', () => {
       expect(state.past).toEqual([]);
       expect(state.dirty).toBe(false);
       expect(state.restoredFrom).toBeNull();
-      expect(state.runId).toBe('r1');
+      expect(state.drawingId).toBe('r1');
     });
   });
 

@@ -20,17 +20,17 @@ const EditingContext = createContext<(EditingLock & { wanted: boolean }) | null>
 const SavingContext = createContext<DraftSaving | null>(null);
 
 export function EditorProvider({ children }: { children: ReactNode }) {
-  const { runId } = useRun();
+  const { drawingId, runId } = useRun();
   const { runId: layersRunId, layers } = useLayers();
   const [state, dispatch] = useReducer(editorReducer, initialEditorState);
   const { user, login } = useAuth();
   keepUnsentFor(login === 'off' ? '' : user.id);
-  const saving = useDraftSaving(runId, state, dispatch);
+  const saving = useDraftSaving(drawingId, state, dispatch);
 
-  const lock = useEditingLock(runId, login !== 'off');
-  const wanted = !!runId && login !== 'off';
+  const lock = useEditingLock(drawingId, login !== 'off');
+  const wanted = !!drawingId && login !== 'off';
   // Someone else may have changed the drawing since it was opened here. It is editable once this window has caught up.
-  const opened = !!runId && state.runId === runId;
+  const opened = !!drawingId && state.drawingId === drawingId;
   const behind = opened && !!lock.state && !state.pending.length && lock.state.revision > revisionOf(state.doc)
     && saving.status === 'saved';
   const { refresh } = saving, revision = lock.state?.revision;
@@ -42,12 +42,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   // Hand each editable layer to the editor once its data arrives, unless the saved draft already covers it.
   useEffect(() => {
-    if (!runId || layersRunId !== runId || state.runId !== runId) return;
+    if (!runId || layersRunId !== runId || state.drawingId !== drawingId) return;
     for (const { entry, data } of layers) {
       const layer = layerKey(entry.name);
       if (data && isEditableLayer(layer) && !state.doc.layers.includes(layer)) dispatch({ type: 'load-layer', layer, data });
     }
-  }, [runId, layersRunId, layers, state.runId, state.doc.layers]);
+  }, [drawingId, runId, layersRunId, layers, state.drawingId, state.doc.layers]);
 
   const editing = useMemo(() => ({ ...lock, wanted }), [lock, wanted]);
   const value = useMemo(() => ({ state, dispatch }), [state]);

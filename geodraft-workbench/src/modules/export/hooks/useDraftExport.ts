@@ -14,7 +14,7 @@ export interface ExportMessage {
 
 /** Export the edited road lines as a CAD file from the engine, or as plain GeoJSON. */
 export function useDraftExport() {
-  const { runId, catalog } = useRun();
+  const { drawingId, runId, catalog } = useRun();
   const { state, dispatch } = useEditor();
   const { enabled: drafting } = useSmartDrafting();
   const [exporting, setExporting] = useState(false);
@@ -22,7 +22,7 @@ export function useDraftExport() {
   const [message, setMessage] = useState<ExportMessage | null>(null);
   const newest = useRef(state.doc);
   useEffect(() => { newest.current = state.doc; });
-  const ready = !!runId && state.runId === runId && state.doc.layers.length > 0;
+  const ready = !!runId && state.drawingId === drawingId && state.doc.layers.length > 0;
 
   const exportCad = useCallback(async (format: DraftFormat) => {
     if (!ready) return;
@@ -30,7 +30,7 @@ export function useDraftExport() {
     setMessage(null);
     const basis = basisOf(state.doc, 'export');
     try {
-      const { blob, filename } = await exportManualDraft(runId, collectionsFromDocument(state.doc), format, drafting ? draftedObjects(state.doc) : [], allLayers);
+      const { blob, filename } = await exportManualDraft(runId, drawingId, collectionsFromDocument(state.doc), format, drafting ? draftedObjects(state.doc) : [], allLayers);
       saveBlob(blob, filename);
       dispatch({ type: 'mark-exported', revision: basis.revision });
       const complete = checkResult(basis, newest.current).status === 'CURRENT';
@@ -40,7 +40,7 @@ export function useDraftExport() {
     } finally {
       setExporting(false);
     }
-  }, [ready, runId, state.doc, dispatch, drafting, allLayers]);
+  }, [ready, runId, drawingId, state.doc, dispatch, drafting, allLayers]);
 
   const exportGeoJson = useCallback(() => {
     if (!ready) return;

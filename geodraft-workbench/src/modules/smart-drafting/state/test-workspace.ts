@@ -30,14 +30,14 @@ export function testWorkspace(preferences: Partial<Preferences> = {}, run: Parti
     { layer: 'boundary', visible: true, data: collection('Polygon', [{ points: square(-500, -500, 1000) }]) },
   ];
   let state: EditorState = ([
-    { type: 'begin', runId: 'r1', draft: null }, { type: 'load-layer', layer: 'road_left_edges', data: edges },
+    { type: 'begin', drawingId: 'r1', draft: null }, { type: 'load-layer', layer: 'road_left_edges', data: edges },
   ] as EditorAction[]).reduce(editorReducer, initialEditorState);
   const shown: string[] = [];
   const workspace = new DraftingWorkspace({
     dispatch: action => { state = editorReducer(state, action); }, current: () => state, layers: () => layers, save: () => true, showLayer: layer => { shown.push(layer); },
   }, { ...DEFAULT_PREFERENCES, ...preferences });
   // The same as opening a run, without asking a server.
-  Object.assign(workspace as unknown as { runId: string }, { runId: 'r1' });
+  Object.assign(workspace, { runId: 'r1', drawingId: 'r1' });
   workspace.use({ ...RUN, ...run });
   const [first, second] = state.doc.order;
   return {

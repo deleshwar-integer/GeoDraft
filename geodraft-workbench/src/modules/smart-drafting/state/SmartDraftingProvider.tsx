@@ -7,7 +7,7 @@ import { getDraftingConfig } from '../api/drafting-api';
 import { DIMENSION_LAYER } from '../core/commands/inquire';
 import { OUTLINE_LAYERS } from '../core/drawing';
 import { ToolAccess } from './tool-access';
-import { DraftingWorkspace, type LayerData, type WorkspacePorts } from './workspace';
+import { DraftingWorkspace, type FileActions, type LayerData, type WorkspacePorts } from './workspace';
 
 interface SmartDraftingValue {
   /** Off until the server says that this installation has Smart Drafting switched on. */
@@ -20,7 +20,7 @@ const SmartDraftingContext = createContext<SmartDraftingValue | null>(null);
 
 /** Keeps one drafting workspace for the app and lets it follow the open run, the editor's drawing and the layer panel. */
 export function SmartDraftingProvider({ children }: { children: ReactNode }) {
-  const { runId } = useRun();
+  const { drawingId, runId } = useRun();
   const { layers, toggleLayer } = useLayers();
   const { state, dispatch } = useEditor();
   const saving = useSaving();
@@ -73,9 +73,9 @@ export function SmartDraftingProvider({ children }: { children: ReactNode }) {
   // The run is read when drafting first needs it, which includes showing outlines that were edited earlier.
   const [wanted, setWanted] = useState('');
   const hasObjects = Object.keys(state.doc.drafting ?? {}).length > 0;
-  useEffect(() => { if (enabled && runId && hasObjects) setWanted(runId); }, [enabled, runId, hasObjects]);
-  useEffect(() => { void workspace.open(wanted && wanted === runId ? runId : null); }, [workspace, wanted, runId]);
-  useLayoutEffect(() => { workspace.sync(); }, [workspace, state.doc, state.runId, layerData]);
+  useEffect(() => { if (enabled && drawingId && hasObjects) setWanted(drawingId); }, [enabled, drawingId, hasObjects]);
+  useEffect(() => { void workspace.open(wanted && wanted === drawingId ? runId : null, drawingId); }, [workspace, wanted, drawingId, runId]);
+  useLayoutEffect(() => { workspace.sync(); }, [workspace, state.doc, state.drawingId, layerData]);
 
   const value = useMemo(() => ({ enabled, workspace, access, want: setWanted }), [enabled, workspace, access]);
   return <SmartDraftingContext.Provider value={value}>{children}</SmartDraftingContext.Provider>;
@@ -84,23 +84,29 @@ export function SmartDraftingProvider({ children }: { children: ReactNode }) {
 function useValue() {
   const value = useContext(SmartDraftingContext);
   if (!value) throw new Error('Smart Drafting must be used inside SmartDraftingProvider.');
-  return value as SmartDraftingValue & { want(runId: string): void };
+  return value as SmartDraftingValue & { want(drawingId: string): void };
 }
 
 export const useSmartDrafting = (): SmartDraftingValue => useValue();
 
+/** Let the OPEN and SAVEAS commands reach the page. */
+export function useFileCommands(actions: FileActions | null) {
+  const { workspace } = useValue();
+  useEffect(() => { workspace.files = actions; }, [workspace, actions]);
+}
+
 /** Read the coordinates of the open run on other steps too, while something there shows them. */
 export function useWantedRun(wanted: boolean) {
-  const { enabled, want } = useValue(), { runId } = useRun();
-  useEffect(() => { if (wanted && enabled && runId) want(runId); }, [wanted, enabled, runId, want]);
+  const { enabled, want } = useValue(), { drawingId } = useRun();
+  useEffect(() => { if (wanted && enabled && drawingId) want(drawingId); }, [wanted, enabled, drawingId, want]);
 }
 
 /** Read the open run while drafting, and stop a running command when the engineer leaves. */
 export function useDraftingRun(active: boolean) {
-  const { workspace, access, want } = useValue(), { runId } = useRun(), { dispatch } = useEditor();
+  const { workspace, access, want } = useValue(), { drawingId } = useRun(), { dispatch } = useEditor();
   useEffect(() => {
     if (!active) return;
-    want(runId);
+    want(drawingId);
     void access.load();
     // The editor's own tools stay out of the way.
     dispatch({ type: 'set-tool', tool: 'select' });
@@ -110,7 +116,7 @@ export function useDraftingRun(active: boolean) {
       workspace.input.type('');
       workspace.checks.finishAdjusting();
     };
-  }, [active, runId, want, workspace, access, dispatch]);
+  }, [active, drawingId, want, workspace, access, dispatch]);
 }
 
 /**

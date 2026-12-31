@@ -25,7 +25,7 @@ interface State {
 }
 
 type Action =
-  | { type: 'reset'; runId: string; catalog: LayerEntry[] }
+  | { type: 'reset'; runId: string; catalog: LayerEntry[]; enabled: ReadonlySet<string>; loading: ReadonlySet<string> }
   | { type: 'patch'; runId: string; name: string; changes: Partial<LayerState> };
 
 function defaultEntries(catalog: LayerEntry[]) {
@@ -36,10 +36,10 @@ function defaultEntries(catalog: LayerEntry[]) {
 
 function reducer(state: State, action: Action): State {
   if (action.type === 'reset') {
-    const enabled = defaultEntries(action.catalog);
+    const { enabled, loading } = action;
     return {
       runId: action.runId,
-      layers: action.catalog.map(entry => ({ entry, enabled: enabled.has(entry.name), loading: enabled.has(entry.name) })),
+      layers: action.catalog.map(entry => ({ entry, enabled: enabled.has(entry.name), loading: loading.has(entry.name) })),
     };
   }
   // A response that arrives after another run was opened belongs to nothing.
@@ -53,7 +53,7 @@ function reducer(state: State, action: Action): State {
 const LayersContext = createContext<LayersValue | null>(null);
 
 export function LayersProvider({ children }: { children: ReactNode }) {
-  const { runId, catalog } = useRun();
+  const { runId, catalog, view } = useRun();
   const [state, dispatch] = useReducer(reducer, { runId: '', layers: [] });
   const latest = useRef(state);
   useEffect(() => { latest.current = state; });
@@ -71,10 +71,13 @@ export function LayersProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    dispatch({ type: 'reset', runId, catalog });
-    const enabled = defaultEntries(catalog);
-    for (const entry of catalog) if (enabled.has(entry.name)) void load(runId, entry);
-  }, [runId, catalog, load]);
+    const defaults = defaultEntries(catalog);
+    const enabled = view ? new Set(catalog.map(entry => entry.name).filter(name => isVisibleLayer(name) && view.layers.includes(name))) : defaults;
+    // The editor needs the road lines, and the map the boundary, also when the engineer had hidden them.
+    const loading = new Set([...defaults, ...enabled]);
+    dispatch({ type: 'reset', runId, catalog, enabled, loading });
+    for (const entry of catalog) if (loading.has(entry.name)) void load(runId, entry);
+  }, [runId, catalog, view, load]);
 
   const toggleLayer = useCallback((name: string, enabled: boolean) => {
     const { runId: current, layers } = latest.current;

@@ -32,7 +32,7 @@ import { commit, rebaseOnto, redo, undo } from './history';
 
 export interface EditorState {
   /** The run the document belongs to. */
-  runId: string | null;
+  drawingId: string | null;
   doc: EditorDocument;
   /** Names this editing session, so that no two edits share an operation id. */
   session: string;
@@ -84,10 +84,10 @@ export type EditorAction =
   /** Give the ROW the shape of every BOC curve, or of the listed ones, as one step. */
   | { type: 'apply-row-all'; ids?: readonly string[] }
   | { type: 'edit-saved-curve'; id: string; slot: number; change: CurveChange }
-  | { type: 'begin'; runId: string | null; draft: StoredDraft | null; session?: string; pending?: DraftTransaction[] }
+  | { type: 'begin'; drawingId: string | null; draft: StoredDraft | null; session?: string; pending?: DraftTransaction[] }
   | { type: 'set-read-only'; readOnly: boolean }
   /** The server has saved these edits. */
-  | { type: 'acknowledge'; runId: string; operationIds: string[] }
+  | { type: 'acknowledge'; drawingId: string; operationIds: string[] }
   /** Save this window's drawing over a draft that changed elsewhere, or that does not have it yet. */
   | { type: 'save-over'; saved: EditorDocument; doc?: EditorDocument }
   /** An edit another tool worked out as a whole document. */
@@ -158,7 +158,7 @@ export type EditorAction =
   | { type: 'mark-exported'; revision: number };
 
 export const initialEditorState: EditorState = {
-  runId: null,
+  drawingId: null,
   doc: emptyDocument(),
   session: '',
   past: [],
@@ -245,7 +245,7 @@ function reduce(state: EditorState, action: Exclude<EditorAction, { type: 'set-r
       return {
         ...initialEditorState,
         showVertexPoints:state.showVertexPoints,
-        runId: action.runId,
+        drawingId: action.drawingId,
         session: action.session ?? '',
         doc: action.draft?.doc ?? emptyDocument(),
         pending: action.pending ?? [],
@@ -254,12 +254,12 @@ function reduce(state: EditorState, action: Exclude<EditorAction, { type: 'set-r
       };
 
     case 'load-layer':
-      return state.runId
+      return state.drawingId
         ? { ...state, doc: loadLayer(state.doc, action.layer, action.data) }
         : state;
 
     case 'acknowledge': {
-      if (state.runId !== action.runId) return state;
+      if (state.drawingId !== action.drawingId) return state;
       const saved = new Set(action.operationIds);
       return { ...state, pending: state.pending.filter(edit => !saved.has(edit.operationId)) };
     }
@@ -275,7 +275,7 @@ function reduce(state: EditorState, action: Exclude<EditorAction, { type: 'set-r
       const { doc, pending } = commit({ ...state, doc: whole }, action.type, action.extracted);
       return {
         ...initialEditorState,
-        runId: state.runId,
+        drawingId: state.drawingId,
         session: state.session,
         tool: state.tool,
         drawMode: state.drawMode,

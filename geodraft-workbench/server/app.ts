@@ -16,6 +16,8 @@ import { registerPeopleController } from './modules/auth/people-controller.ts';
 import { addTestUsers, firstAdmin, PeopleStore } from './modules/auth/people-store.ts';
 import { registerEditingController } from './modules/drafts/editing-controller.ts';
 import { EditingStore } from './modules/drafts/editing-store.ts';
+import { registerDrawingController } from './modules/projects/drawing-controller.ts';
+import { DrawingStore } from './modules/projects/drawing-store.ts';
 import { registerProjectController } from './modules/projects/project-controller.ts';
 import { adoptUnowned, ProjectStore } from './modules/projects/project-store.ts';
 import { registerDraftController } from './modules/drafts/draft-controller.ts';
@@ -76,7 +78,9 @@ export async function createApp(config: ServerConfig) {
     registerPeopleController(app, { people });
     registerProjectController(app, { projects });
     registerEditingController(app, { editing: new EditingStore(database), projects });
-    registerDraftController(app, { drafts: new PostgresDraftStore(database, artifacts, notCopied) });
+    const drafts = new PostgresDraftStore(database, artifacts, notCopied);
+    registerDrawingController(app, { drawings: new DrawingStore(database), drafts });
+    registerDraftController(app, { drafts });
     // Do not wait, so that the server can start before the database.
     database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again with the next request.'));
   }

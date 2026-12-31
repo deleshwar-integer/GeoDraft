@@ -20,7 +20,8 @@ const move = (revision: number, from: number, to: number, session = 's') => ({ t
   changes: [{ type: 'MOVE_VERTICES', featureId: LINE, vertices: [{ id: 'v0', before: [0, from], after: [0, to] }] }],
 }] });
 
-describe.skipIf(!testServerUrl)('people, projects and access', () => {
+// Each test makes its own database schema, which is slow while the other suites run.
+describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000 }, () => {
   let schema: Awaited<ReturnType<typeof createTestSchema>>, folder: string, engine: Server, app: FastifyInstance;
   let received: { url: string; body: string }[];
   const start = async (env: Record<string, string> = {}) => createApp(readServerConfig({
@@ -195,6 +196,85 @@ describe.skipIf(!testServerUrl)('people, projects and access', () => {
     expect((await owner.post('/api/drafting/batch', { runs: [OLD_RUN] })).statusCode).toBe(202);
     expect((await owner.get(`/api/drafting/batch/${BATCH}`)).statusCode).toBe(200);
     expect((await person.get(`/api/drafting/batch/${BATCH}`)).statusCode).toBe(404);
+  });
+
+  it('opens a drawing where each person left it, and lists it as opened', async () => {
+    const owner = await admin(), person = await one(), [{ id: project }] = await projectsOf(owner), url = `/api/drawings/${OLD_RUN}`;
+    await share(owner, project, person, 'viewer');
+    expect((await projectsOf(owner))[0].drawings[0].openedAt).toBeNull();
+    expect((await owner.post(`${url}/open`)).json()).toEqual({ id: OLD_RUN, runId: OLD_RUN, view: null });
+    const view = { center: [-87.6985, 41.9412], zoom: 17.25, basemap: 'cad', layers: ['plat_boc_edges.geojson'], step: 'draft' };
+    expect((await owner.post(`${url}/view`, view)).statusCode).toBe(204);
+    expect((await owner.post(`${url}/open`)).json().view).toEqual(view);
+    expect((await projectsOf(owner))[0].drawings[0].openedAt).not.toBeNull();
+    // Where one person was looking is nothing the others get.
+    expect((await person.post(`${url}/open`)).json().view).toBeNull();
+    for (const wrong of [{}, { ...view, center: [0] }, { ...view, center: [0, 91] }, { ...view, zoom: '17' }, { ...view, layers: ['<b>'] }, { ...view, step: 1 }]) {
+      expect((await owner.post(`${url}/view`, wrong)).statusCode).toBe(400);
+    }
+  });
+
+  it('copies a drawing with its edits, and the two go separate ways', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    await owner.post(`${url}/draft`, move(0, 0, 1));
+    await owner.post(`${url}/draft`, move(1, 1, 2));
+    expect((await owner.post(`${url}/copy`, { name: ' ' })).statusCode).toBe(400);
+    const reply = await owner.post(`${url}/copy`, { name: ' Option B ' }), { id } = reply.json();
+    expect([reply.statusCode, id === OLD_RUN]).toEqual([201, false]);
+    const draft = async (drawing: string, revision = '') => (await owner.get(`/api/drawings/${drawing}/draft${revision}`)).json();
+    expect(await draft(id)).toEqual(await draft(OLD_RUN));
+    expect((await owner.post(`/api/drawings/${id}/open`)).json().runId).toBe(OLD_RUN);
+    expect((await owner.post(`/api/drawings/${id}/draft`, move(2, 2, 9, 'copy'))).statusCode).toBe(200);
+    expect((await draft(id)).document.lines[LINE].points[0]).toEqual([0, 9]);
+    expect((await draft(OLD_RUN)).document.lines[LINE].points[0]).toEqual([0, 2]);
+    // What the engine extracted is still there, so all edits can be discarded in the copy too.
+    expect((await draft(id, '?revision=0')).document).toEqual((await draft(OLD_RUN, '?revision=0')).document);
+    const [{ drawings }] = await projectsOf(owner);
+    expect(drawings.map(({ name, edits }) => [name, edits]).sort()).toEqual([[`Drawing ${OLD_RUN.slice(0, 8)}`, 2], ['Option B', 3]]);
+    // A copy of a copy goes on where that one is.
+    const { id: second } = (await owner.post(`/api/drawings/${id}/copy`, { name: 'C' })).json();
+    expect((await owner.post(`/api/drawings/${second}/draft`, move(3, 9, 5, 'c'))).statusCode).toBe(200);
+  });
+
+  it('copies a drawing without edits', async () => {
+    const owner = await admin(), { id } = (await owner.post(`/api/drawings/${OLD_RUN}/copy`, { name: 'Fresh' })).json();
+    expect((await owner.get(`/api/drawings/${id}/draft`)).json()).toMatchObject({ revision: 0, document: null });
+    expect((await owner.post(`/api/drawings/${id}/draft`, move(0, 0, 4))).statusCode).toBe(200);
+    expect((await owner.get(`/api/drawings/${OLD_RUN}/draft`)).json().revision).toBe(0);
+  });
+
+  it('lets editors rename and copy, and only owners archive', async () => {
+    const owner = await admin(), person = await one(), [{ id: personal }] = await projectsOf(owner), url = `/api/drawings/${OLD_RUN}`;
+    const attempts = async () => [await person.post(url, { name: 'Oak Street' }), await person.post(`${url}/copy`, { name: 'B' }), await person.post(`${url}/archive`, { archived: true })].map(reply => reply.statusCode);
+    await share(owner, personal, person, 'reviewer');
+    expect(await attempts()).toEqual([403, 403, 403]);
+    await share(owner, personal, person, 'editor');
+    expect(await attempts()).toEqual([204, 201, 403]);
+    expect((await owner.post(`${url}/archive`, { archived: true })).statusCode).toBe(204);
+    const drawings = async () => (await projectsOf(owner))[0].drawings.map(({ name, archived }) => [name, archived]).sort();
+    expect(await drawings()).toEqual([['B', false], ['Oak Street', true]]);
+    await owner.post(`${url}/archive`, { archived: false });
+    expect(await drawings()).toEqual([['B', false], ['Oak Street', false]]);
+    expect((await owner.post(`/api/projects/${personal}/archive`, { archived: true })).statusCode).toBe(409);
+  });
+
+  it('keeps the details of a project, and adds nothing to an archived one', async () => {
+    const owner = await one(), details = { name: 'Highland Park', number: 'IL-204', client: 'City', location: 'Illinois', description: 'Fibre' };
+    const { id } = (await owner.post('/api/projects', details)).json();
+    expect((await projectsOf(owner))[0]).toMatchObject({ ...details, archived: false });
+    expect((await owner.post(`/api/projects/${id}`, { client: '', number: 'IL-205' })).statusCode).toBe(204);
+    expect((await projectsOf(owner))[0]).toMatchObject({ ...details, client: '', number: 'IL-205' });
+    for (const wrong of [{ name: '' }, { name: 'x'.repeat(121) }, { client: 5 }, {}]) expect((await owner.post(`/api/projects/${id}`, wrong)).statusCode).toBe(400);
+    expect((await owner.post(`/api/projects/${id}/archive`, { archived: true })).statusCode).toBe(204);
+    expect((await projectsOf(owner))[0].archived).toBe(true);
+    expect((await owner.post('/api/runs', { projectId: id })).statusCode).toBe(409);
+    expect(received).toEqual([]);
+  });
+
+  it('records which drawing of a run was exported', async () => {
+    const owner = await admin(), { id } = (await owner.post(`/api/drawings/${OLD_RUN}/copy`, { name: 'B' })).json();
+    for (const drawing of [`?drawing=${id}`, '', `?drawing=${UNKNOWN}`]) await owner.post(`/api/runs/${OLD_RUN}/manual-draft${drawing}`, { format: 'dxf' });
+    expect((await query("SELECT drawing_id FROM activity_log WHERE action = 'exported' ORDER BY id")).map(row => row.drawing_id)).toEqual([id, OLD_RUN, OLD_RUN]);
   });
 
   it('puts a new run in the chosen project, or in a personal one', async () => {

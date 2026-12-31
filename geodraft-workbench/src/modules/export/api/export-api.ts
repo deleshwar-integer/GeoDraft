@@ -16,12 +16,13 @@ export interface ExportedFile {
  */
 export async function exportManualDraft(
   runId: string,
+  drawingId: string,
   layers: Record<string, FeatureCollection>,
   format: DraftFormat,
   drafting: readonly DraftingObject[] = [],
   allLayers = false,
 ): Promise<ExportedFile> {
-  const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft`, {
+  const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft?drawing=${encodeURIComponent(drawingId)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ layers, format, ...(drafting.length > 0 && { drafting }), ...(allLayers && { all_layers: true }) }),

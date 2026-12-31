@@ -48,7 +48,7 @@ describe('Explicit and persistent vertex mode',()=>{
   it('preserves the chosen black mode when a run is opened again',()=>{
     const {doc}=fixture();
     const state={...initialEditorState,doc,showVertexPoints:true};
-    const opened=editorReducer(state,{type:'begin',runId:'b'.repeat(32),draft:{doc,savedAt:new Date().toISOString()}});
+    const opened=editorReducer(state,{type:'begin',drawingId:'b'.repeat(32),draft:{doc,savedAt:new Date().toISOString()}});
     expect(opened.showVertexPoints).toBe(true);
     expect(opened.doc).toBe(doc);
   });

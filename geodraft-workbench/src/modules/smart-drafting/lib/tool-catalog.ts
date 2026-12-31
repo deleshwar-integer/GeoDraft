@@ -1,5 +1,5 @@
 import {
-  Activity, AlignHorizontalJustifyStart, ArrowLeftRight, BetweenHorizontalStart, Circle, CircleSlash2, Combine, Copy, CornerUpRight, Crosshair, Eraser, FlipHorizontal2, GitCompare, Layers,
+  Activity, AlignHorizontalJustifyStart, ArrowLeftRight, BetweenHorizontalStart, Circle, CircleSlash2, Combine, Copy, CopyPlus, CornerUpRight, Crosshair, Eraser, FlipHorizontal2, FolderOpen, GitCompare, Layers,
   Lock, Magnet, Merge, Minus, Move, Plus, Radius, Redo2, RefreshCw, RotateCw, Ruler, RulerDimensionLine, Save, Scaling, Scissors, Slash, Spline, Split, SquareDashed,
   StretchHorizontal, Tangent, Undo2, UnfoldHorizontal, Waves, ZoomIn, type LucideIcon,
 } from 'lucide-react';
@@ -15,7 +15,7 @@ const ICONS: Record<string, LucideIcon> = {
   ADDVERTEX: Plus, DELVERTEX: CircleSlash2, LOCKVERTEX: Lock, SEGARC: Tangent,
   VSNAP: Magnet, DEFORM: Waves, PAIRSHIFT: ArrowLeftRight, CURVEFIT: Slash, ANALYZE: Activity,
   DIST: Ruler, AREA: SquareDashed, ID: Crosshair, DIMALIGNED: RulerDimensionLine,
-  ZOOM: ZoomIn, REGEN: RefreshCw, LAYER: Layers, UNDO: Undo2, REDO: Redo2, SAVE: Save, [COMPARE_TOOL]: GitCompare,
+  ZOOM: ZoomIn, REGEN: RefreshCw, LAYER: Layers, UNDO: Undo2, REDO: Redo2, SAVE: Save, SAVEAS: CopyPlus, OPEN: FolderOpen, [COMPARE_TOOL]: GitCompare,
   ...ROAD_TOOL_ICONS,
 };
 export const toolIcon = (name: string): LucideIcon => ICONS[name] ?? Minus;

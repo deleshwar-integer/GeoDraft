@@ -33,12 +33,15 @@ export interface LayerData { layer: string; visible: boolean; data?: FeatureColl
 /** What the workspace asks of the application. `dispatch` must have taken effect when it returns. */
 export interface WorkspacePorts {
   dispatch(action: { type: 'commit-document'; doc: DraftDocument; tag: string } | { type: 'undo' } | { type: 'redo' }): void;
-  current(): { runId: string | null; doc: DraftDocument; past: readonly DraftTransaction[]; future: readonly DraftTransaction[] };
+  current(): { drawingId: string | null; doc: DraftDocument; past: readonly DraftTransaction[]; future: readonly DraftTransaction[] };
   layers(): readonly LayerData[];
   /** Returns false when every edit is saved already. */
   save(): boolean;
   showLayer(layer: string, visible: boolean): void;
 }
+
+/** Both return false when they are not possible now. */
+export interface FileActions { open(): boolean; saveAs(): boolean }
 
 /** The map, as far as the workspace needs it. */
 export interface ViewPort {
@@ -84,6 +87,9 @@ export class DraftingWorkspace implements SessionHost {
   keymap: Keymap;
   view: ViewPort | null = null;
   private runId: string | null = null;
+  private drawingId: string | null = null;
+  /** What the page around the workspace does with drawings. Null when it keeps none. */
+  files: FileActions | null = null;
   private previousTab: InspectorTab = 'properties';
   private current = new Drawing(NOWHERE);
   private referenceDrawing: Drawing | null = null;
@@ -117,11 +123,12 @@ export class DraftingWorkspace implements SessionHost {
   // ---- The run and its drawing -------------------------------------------------------------------------------------
 
   /** Load what the engine knows about a run. Nothing can be drafted before that, because the coordinates are not known. */
-  async open(runId: string | null) {
+  async open(runId: string | null, drawingId = runId) {
     this.session.cancel(false);
     this.session.clearSelection();
     this.checks.reset();
     this.runId = runId;
+    this.drawingId = drawingId;
     this.current = new Drawing(NOWHERE);
     this.referenceDrawing = null;
     this.frameOfDrawing = null;
@@ -130,10 +137,10 @@ export class DraftingWorkspace implements SessionHost {
     if (!runId) return;
     try {
       const run = await getRunDrafting(runId);
-      if (this.runId !== runId) return;
+      if (this.drawingId !== drawingId) return;
       this.use(run);
     } catch (error) {
-      if (this.runId === runId) this.store.set({ status: 'failed', problem: error instanceof Error ? error.message : String(error) });
+      if (this.drawingId === drawingId) this.store.set({ status: 'failed', problem: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -150,17 +157,17 @@ export class DraftingWorkspace implements SessionHost {
   }
 
   async reloadReferences() {
-    const { runId } = this;
+    const { runId, drawingId } = this;
     if (!runId) return;
     const run = await getRunDrafting(runId);
-    if (this.runId === runId) this.use(run);
+    if (this.drawingId === drawingId) this.use(run);
   }
 
   /** Follow the editor's document and the layer panel. Only lines that changed are read again. */
   sync() {
-    const { run, hidden } = this.store.get(), { doc, runId } = this.ports.current();
+    const { run, hidden } = this.store.get(), { doc, drawingId } = this.ports.current();
     const layers = this.ports.layers(), state = [run, hidden, doc, layers];
-    if (!run || runId !== this.runId || state.every((item, i) => item === this.followed[i])) return;
+    if (!run || drawingId !== this.drawingId || state.every((item, i) => item === this.followed[i])) return;
     this.followed = state;
     const drawn = doc.order.some(id => doc.lines[id].manual);
     this.visible = new Set([...layers.filter(item => item.visible).map(item => item.layer), ...(drawn ? [DRAWN_LAYER] : []), DIMENSION_LAYER,
@@ -237,6 +244,8 @@ export class DraftingWorkspace implements SessionHost {
   }
 
   save = () => this.ports.save();
+  openDrawings = () => this.files?.open() ?? false;
+  saveAs = () => this.files?.saveAs() ?? false;
   zoom = (target: ZoomTarget) => this.view?.zoom(target);
   regenerate = () => this.view?.regenerate();
   showTab = (tab: InspectorTab) => {

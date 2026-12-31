@@ -62,6 +62,9 @@ export interface SessionHost {
   undo(): string | null;
   redo(): string | null;
   save(): boolean;
+  /** Show the list of drawings, or ask for the name of a copy. Both return false when that is not possible. */
+  openDrawings(): boolean;
+  saveAs(): boolean;
   zoom(target: ZoomTarget): void;
   regenerate(): void;
   /** Open or close the list of layers. Returns whether it is open now. */
@@ -188,7 +191,7 @@ export class DraftingSession {
       area: squareMetres => formatArea(squareMetres, host.unit()),
       position: p => session.describePosition(p),
       host: {
-        undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), zoom: target => host.zoom(target),
+        undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), openDrawings: () => host.openDrawings(), saveAs: () => host.saveAs(), zoom: target => host.zoom(target),
         regenerate: () => host.regenerate(), toggleLayers: () => host.toggleLayers(), analyze: ids => host.analyze(ids),
       },
     };
@@ -251,7 +254,7 @@ export class DraftingSession {
     if (!this.registry.allows(command)) { this.say(`${command.name} is switched off by the administrator.`, 'error'); return; }
     if (this.run && !command.transparent) this.cancel(false);
     if (log) this.say(command.name, 'command');
-    if (!command.transparent && !['UNDO', 'REDO', 'SAVE'].includes(command.name)) this.lastCommand = command;
+    if (!command.transparent && !['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'OPEN'].includes(command.name)) this.lastCommand = command;
     this.launch(command.name, command.run(this.context));
   }
 

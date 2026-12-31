@@ -3,7 +3,7 @@ import type { ProjectSummary } from '../../../../shared/projects/project-api';
 import { groupProjects } from './group-projects';
 
 const project = (name: string, access: ProjectSummary['access'], member: boolean, visibility: ProjectSummary['visibility']): ProjectSummary =>
-  ({ id: name, name, access, member, visibility, personal: false, owners: [], drawings: [] });
+  ({ id: name, name, access, member, visibility, number: '', client: '', location: '', description: '', archived: false, personal: false, owners: [], drawings: [] });
 
 it('puts every project in one list and leaves out empty lists', () => {
   const groups = groupProjects([project('mine', 'owner', true, 'team'), project('shared', 'editor', true, 'private'),

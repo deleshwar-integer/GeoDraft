@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ClipboardList, DraftingCompass, FileDown, FolderOpen, PenLine, ScanSearch, ShieldCheck } from 'lucide-react';
 import { cn } from '../shared/lib/cn';
+import { includesAccess } from '../../shared/projects/project-api';
 import { AdminPage } from '../modules/admin';
 import { useAuth } from '../modules/auth';
 import { useBoundary } from '../modules/boundary';
-import { EditingBanner, useEditor } from '../modules/editor';
-import type { BasemapId } from '../modules/map';
-import { ProjectsPage, useProjects } from '../modules/projects';
+import { EditingBanner, useEditor, useSaving } from '../modules/editor';
+import { isBasemap, type BasemapId } from '../modules/map';
+import { CopyDrawingDialog, ProjectsPage, useDrawing, useProjects } from '../modules/projects';
 import { ReportPage } from '../modules/report';
 import { useRun } from '../modules/run';
-import { useSmartDrafting } from '../modules/smart-drafting';
+import { useFileCommands, useSmartDrafting } from '../modules/smart-drafting';
 import { TOOL_PANEL_COLUMNS, TOOLS_WIDTH, useToolPanelWidth, type ToolPanelKind } from './hooks/useToolPanelWidth';
+import { useFileShortcuts } from './hooks/useFileShortcuts';
 import { useWorkflowStep, type WorkflowStep } from './hooks/useWorkflowStep';
 import { AppFooter } from './layout/AppFooter';
 import { SidebarNav, type NavItem } from './layout/SidebarNav';
@@ -39,10 +41,13 @@ const HEADINGS: Record<WorkflowStep, { title: string; description: string }> = {
 };
 
 export function App() {
-  const { user } = useAuth(), { available } = useProjects(), { runId, busy, phase, message, openSavedRun } = useRun();
+  const { user } = useAuth(), { available } = useProjects(), { drawingId, view, busy, phase, message, openSavedRun } = useRun();
   const [basemap, setBasemap] = useState<BasemapId>('street');
   const [expanded, setExpanded] = useState(false);
-  const [step, setStep] = useWorkflowStep(available ? 'projects' : 'extract');
+  const { enabled: draftingEnabled } = useSmartDrafting();
+  const nav = useMemo(() => NAV.filter(({ id }) => id === 'draft' ? draftingEnabled : id === 'projects' ? available : id === 'admin' ? user.role === 'admin' : true),
+    [draftingEnabled, available, user.role]);
+  const { step, setStep, workStep, resume } = useWorkflowStep(available ? 'projects' : 'extract', nav);
   const panelKind: ToolPanelKind = step === 'edit' || step === 'draft' ? 'tools' : 'forms';
   const { width: savedWidth, setWidth: setToolWidth } = useToolPanelWidth(panelKind);
   const toolWidth = savedWidth ?? (panelKind === 'tools' ? TOOLS_WIDTH : null);
@@ -51,13 +56,25 @@ export function App() {
   const { draft, tool, selection, readOnly } = state;
   // Map clicks edit road lines only on the Edit step, and never while the DA outline is being drawn.
   const editorActive = step === 'edit' && !drawingBoundary && !readOnly;
-  const { enabled: draftingEnabled } = useSmartDrafting();
   const draftingActive = step === 'draft' && draftingEnabled && !drawingBoundary && !readOnly;
-  const nav = useMemo(() => NAV.filter(({ id }) => id === 'draft' ? draftingEnabled : id === 'projects' ? available : id === 'admin' ? user.role === 'admin' : true),
-    [draftingEnabled, available, user.role]);
   // The Drafting step has the same road editing tools.
   const editing = (editorActive || draftingActive)
     && (draft.length > 0 || tool === 'draw' || selection.lineIds.length > 0 || Object.keys(selection.vertices).length > 0);
+
+  useEffect(() => { if (view && isBasemap(view.basemap)) setBasemap(view.basemap); }, [view]);
+
+  const opened = useDrawing(drawingId), { status, problem, saveNow } = useSaving(), [copying, setCopying] = useState(false);
+  const mayCopy = !!opened && includesAccess(opened.project.access, 'editor');
+  const files = useMemo(() => available ? {
+    open: () => { setStep('projects'); return true; },
+    saveAs: () => { if (mayCopy) setCopying(true); return mayCopy; },
+  } : null, [available, mayCopy, setStep]);
+  useFileCommands(files);
+  // A copy starts from what the server has.
+  useEffect(() => { if (copying && status === 'unsaved') saveNow(); }, [copying, status, saveNow]);
+  const waiting = status === 'saved' ? null : status === 'conflict' ? 'First choose on the Edit step which version of this drawing to keep.'
+    : problem ? `Your latest edits are not saved yet. ${problem}` : 'Saving your latest edits…';
+  useFileShortcuts({ save: status === 'unsaved' ? saveNow : null, files });
 
   // Esc leaves the full map, but only after the editor has nothing left to cancel.
   useEffect(() => {
@@ -75,10 +92,10 @@ export function App() {
       <SidebarNav<WorkflowStep> items={nav} active={step} onSelect={setStep} />
       {/* max-sm:pl-12 -- below 640px the sidebar is fixed, so the page reserves the 48px rail itself. */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface-50 max-sm:pl-12">
-        <TopHeaderBar {...HEADINGS[step]} />
+        <TopHeaderBar {...HEADINGS[step]} onSaveAs={mayCopy ? () => setCopying(true) : null} />
         {(step === 'edit' || step === 'draft') && <EditingBanner />}
-        {step === 'projects' && <ProjectsPage openId={runId} busy={busy} problem={phase === 'failed' ? message.text : null} onExtract={() => setStep('extract')}
-          onOpen={id => id === runId ? setStep('edit') : void openSavedRun(id)} />}
+        {step === 'projects' && <ProjectsPage openId={drawingId} busy={busy} problem={phase === 'failed' ? message.text : null} onExtract={() => setStep('extract')}
+          onOpen={id => id === drawingId ? resume() : void openSavedRun(id)} />}
         {step === 'report' && <ReportPage />}
         {step === 'admin' && <AdminPage />}
         {/* The map stays mounted behind the report and the settings (hidden, not unmounted) so its view and the edits on it survive. */}
@@ -92,11 +109,12 @@ export function App() {
           style={toolWidth === null ? undefined : { '--tool-w': `${toolWidth}px` } as CSSProperties}
         >
           {!expanded && <ToolPanel step={step} kind={panelKind} width={toolWidth} onWidthChange={setToolWidth} />}
-          <Workbench editorActive={editorActive} draftingActive={draftingActive} basemap={basemap} onBasemapChange={setBasemap} expanded={expanded}
+          <Workbench editorActive={editorActive} draftingActive={draftingActive} step={workStep} basemap={basemap} onBasemapChange={setBasemap} expanded={expanded}
             onToggleExpanded={() => setExpanded(value => !value)} />
         </div>
       </main>
     </div>
     <AppFooter />
+    {copying && opened && <CopyDrawingDialog drawing={opened.drawing} waiting={waiting} onCopied={id => void openSavedRun(id)} onClose={() => setCopying(false)} />}
   </div>;
 }
