@@ -14,6 +14,8 @@ export interface ServerConfig {
   microsoft: MicrosoftSettings | null;
   /** Drafts kept as files. With PostgreSQL they are copied into the database once and only read. */
   draftsDirectory: string;
+  /** Screenshots and other files that people add to projects. */
+  attachmentsDirectory: string;
   /** SQLite file with the administrator's settings. */
   settingsFile: string;
   /** Smart Drafting can be switched off with GEODRAFT_SMART_DRAFTING=off. The engine reads the same variable. */
@@ -27,6 +29,8 @@ export function databaseUrl(env = process.env) {
   return env.DATABASE_URL
     || `postgres://geodraft:${encodeURIComponent(env.GEODRAFT_DB_PASSWORD ?? '')}@127.0.0.1:${env.GEODRAFT_DB_PORT || 5434}/geodraft`;
 }
+
+export const attachmentsDirectory = (env = process.env) => resolve(env.GEODRAFT_ATTACHMENTS || resolve(projectRoot, '../automation_tool/output/attachments'));
 
 function microsoftSettings(env: NodeJS.ProcessEnv): MicrosoftSettings | null {
   const { GEODRAFT_MICROSOFT_TENANT: tenant, GEODRAFT_MICROSOFT_CLIENT_ID: clientId, GEODRAFT_MICROSOFT_CLIENT_SECRET: clientSecret } = env;
@@ -59,6 +63,7 @@ export function readServerConfig(env = process.env, args = process.argv.slice(2)
     engineUrl: new URL(env.GEODRAFT_ENGINE || 'http://127.0.0.1:8000'),
     runsDirectory: resolve(env.GEODRAFT_RUNS || resolve(projectRoot, '../automation_tool/output/web_runs')),
     draftsDirectory: resolve(env.GEODRAFT_DRAFTS || resolve(projectRoot, '../automation_tool/output/geodraft_drafts')),
+    attachmentsDirectory: attachmentsDirectory(env),
     settingsFile: resolve(env.GEODRAFT_SETTINGS || resolve(projectRoot, '../automation_tool/output/geodraft_settings.sqlite')),
     smartDrafting: !['off', '0', 'false', 'no'].includes((env.GEODRAFT_SMART_DRAFTING ?? '').trim().toLowerCase()),
     webOrigin,

@@ -1,6 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { Checkpoint } from '../shared/draft/checkpoint-api.ts';
+import type { Note, ProjectFile, ProjectLink } from '../shared/notes/note-api.ts';
+import type { DrawingReference, ReferenceLines } from '../shared/references/reference-api.ts';
 import type { Section, SectionChanges } from '../shared/sections/section-api.ts';
 import type { DraftDocument } from '../shared/draft/draft-document.ts';
 import type { DraftChange } from '../shared/draft/draft-transactions.ts';
@@ -30,7 +32,7 @@ describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000
   let received: { url: string; body: string }[];
   const start = async (env: Record<string, string> = {}) => createApp(readServerConfig({
     DATABASE_URL: schema.url, GEODRAFT_ENGINE: `http://127.0.0.1:${(engine.address() as AddressInfo).port}`,
-    GEODRAFT_RUNS: join(folder, 'runs'), GEODRAFT_DRAFTS: join(folder, 'drafts'), GEODRAFT_SETTINGS: join(folder, 'settings.sqlite'), ...env,
+    GEODRAFT_RUNS: join(folder, 'runs'), GEODRAFT_DRAFTS: join(folder, 'drafts'), GEODRAFT_SETTINGS: join(folder, 'settings.sqlite'), GEODRAFT_ATTACHMENTS: join(folder, 'attachments'), ...env,
   }, ['--api-only']));
   const writeRun = async (id: string) => {
     await mkdir(join(folder, 'runs', id), { recursive: true });
@@ -443,6 +445,13 @@ describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000
     expect(await attempts()).toEqual([404, 404]);
     await share(owner, project, person, 'reviewer');
     expect(await attempts()).toEqual([200, 403]);
+    // A reviewer says how far a section is, and changes nothing else.
+    await changeSections(owner, { add: [part('B')] });
+    const [{ id: reviewed }] = await sectionsOf(owner);
+    expect((await changeSections(person, { change: [{ id: reviewed, status: 'in-review' }] })).json()).toMatchObject([{ status: 'in-review' }]);
+    expect((await changeSections(person, { change: [{ id: reviewed, status: 'done', name: 'Mine' }] })).statusCode).toBe(403);
+    expect((await changeSections(person, { remove: [reviewed] })).statusCode).toBe(403);
+    await changeSections(owner, { remove: [reviewed] });
     await share(owner, project, person, 'editor');
     expect(await attempts()).toEqual([200, 200]);
     // Someone who left the project stays named until another person is chosen.
@@ -497,6 +506,145 @@ describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000
     expect(await sectionsOf(owner)).toEqual(good);
     await owner.post(`/api/drawings/${copy}/restore`, { checkpoint: (await checkpointsOf(owner, copy))[0].id });
     expect(await sectionsOf(owner, copy)).toEqual(good);
+  });
+
+  const PNG = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('picture')]);
+  const upload = (who: Browser, project: string, contents: Buffer, { name = 'Site photo (1).png', note = '', type = 'image/png' } = {}) =>
+    app.inject({ method: 'POST', url: `/api/projects/${project}/files?name=${encodeURIComponent(name)}${note && `&note=${note}`}`, headers: { cookie: who.cookie, 'content-type': type }, payload: contents });
+  const notesOf = async (who: Browser, project: string) => (await who.get(`/api/projects/${project}/notes`)).json() as Note[];
+
+  it('keeps notes and their screenshots exactly through a restart', async () => {
+    const owner = await admin(), [{ id: project }] = await projectsOf(owner), point = [-87.9054951667785, 42.429352534655];
+    const [{ id: section }] = (await changeSections(owner, { add: [part('A')] })).json() as Section[];
+    const added = await owner.post(`/api/projects/${project}/notes`, { text: ' Check this curb ', drawing: OLD_RUN, section, point });
+    expect(added.statusCode).toBe(201);
+    const { id } = added.json();
+    expect((await upload(owner, project, PNG, { note: id })).statusCode).toBe(201);
+    await owner.post(`/api/projects/${project}/notes`, { text: 'About everything' });
+    const before = await notesOf(owner, project);
+    expect(before).toMatchObject([{ text: 'About everything', drawing: null, point: null, files: [] },
+      { id, text: 'Check this curb', drawing: OLD_RUN, section, point, resolved: null, author: { name: 'Test Admin' }, files: [{ name: 'Site photo (1).png', type: 'image/png', size: PNG.length }] }]);
+    await app.close();
+    app = await start();
+    const again = await admin();
+    expect(await notesOf(again, project)).toEqual(before);
+    const file = await again.get(`/api/projects/${project}/files/${before[1].files[0].id}`);
+    expect(file.rawPayload.equals(PNG)).toBe(true);
+    expect(file.headers).toMatchObject({ 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': "inline; filename*=UTF-8''Site%20photo%20%281%29.png" });
+    // The section goes, the note stays.
+    await changeSections(again, { remove: [section] });
+    expect((await notesOf(again, project))[1].section).toBe(section);
+  });
+
+  it('lets reviewers add notes and settle those of others, but change only their own', async () => {
+    const owner = await admin(), person = await one(), [{ id: project }] = await projectsOf(owner), url = `/api/projects/${project}/notes`;
+    const { id: theirs } = (await owner.post(url, { text: 'From the owner' })).json();
+    expect((await person.get(url)).statusCode).toBe(404);
+    await share(owner, project, person, 'viewer');
+    expect([(await person.get(url)).statusCode, (await person.post(url, { text: 'Mine' })).statusCode, (await upload(person, project, PNG)).statusCode]).toEqual([200, 403, 403]);
+    await share(owner, project, person, 'reviewer');
+    const { id: own } = (await person.post(url, { text: 'Mine' })).json();
+    expect((await person.post(`${url}/${own}`, { text: 'Mine, corrected' })).statusCode).toBe(204);
+    expect((await person.post(`${url}/${theirs}`, { resolved: true })).statusCode).toBe(204);
+    for (const change of [{ text: 'Changed' }, { removed: true }]) expect((await person.post(`${url}/${theirs}`, change)).statusCode).toBe(403);
+    expect((await upload(person, project, PNG, { note: theirs })).statusCode).toBe(403);
+    expect(await readdir(join(folder, 'attachments'))).toEqual([]);
+    expect(await notesOf(owner, project)).toMatchObject([{ text: 'Mine, corrected' }, { text: 'From the owner', resolved: { by: 'Test Engineer One' } }]);
+    await person.post(`${url}/${theirs}`, { resolved: false });
+    expect((await owner.post(`${url}/${own}`, { removed: true })).statusCode).toBe(204);
+    expect(await notesOf(owner, project)).toMatchObject([{ id: theirs, resolved: null }]);
+  });
+
+  it('takes only pictures and PDF files, whatever they are called', async () => {
+    const owner = await admin(), [{ id: project }] = await projectsOf(owner);
+    expect((await upload(owner, project, Buffer.from('<script>alert(1)</script>'))).statusCode).toBe(415);
+    expect((await upload(owner, project, Buffer.from('<svg/>'), { name: 'a.svg', type: 'image/svg+xml' })).statusCode).toBe(415);
+    expect((await upload(owner, project, Buffer.concat([PNG, Buffer.alloc(20 * 1024 * 1024)]))).statusCode).toBe(413);
+    expect((await upload(owner, project, PNG, { name: ' ' })).statusCode).toBe(400);
+    expect((await upload(owner, project, Buffer.from('%PDF-1.7'), { name: 'Plan.pdf', type: 'image/png' })).statusCode).toBe(201);
+    const [file] = (await owner.get(`/api/projects/${project}/files`)).json() as ProjectFile[];
+    expect(file).toMatchObject({ name: 'Plan.pdf', type: 'application/pdf', author: 'Test Admin' });
+    expect((await owner.get(`/api/projects/${project}/files/${file.id}`)).headers['content-disposition']).toContain('attachment');
+    // A file is only there through its own project.
+    const { id: other } = (await owner.post('/api/projects', { name: 'Other' })).json();
+    expect((await owner.get(`/api/projects/${other}/files/${file.id}`)).statusCode).toBe(404);
+    expect((await owner.post(`/api/projects/${project}/files/${file.id}/remove`)).statusCode).toBe(204);
+    expect((await owner.get(`/api/projects/${project}/files/${file.id}`)).statusCode).toBe(404);
+  });
+
+  it('refuses notes that make no sense', async () => {
+    const owner = await admin(), [{ id: project }] = await projectsOf(owner), url = `/api/projects/${project}/notes`;
+    const { id: other } = (await owner.post('/api/projects', { name: 'Other' })).json();
+    const status = async (body: object, address = url) => (await owner.post(address, body)).statusCode;
+    expect(await Promise.all([{ text: ' ' }, { text: 'x'.repeat(4001) }, { text: 'a', point: [1, 2] }, { text: 'a', drawing: OLD_RUN, point: [200, 2] }, { text: 'a', drawing: OLD_RUN, section: 'x' }].map(body => status(body)))).toEqual([400, 400, 400, 400, 400]);
+    expect(await status({ text: 'a', drawing: OLD_RUN }, `/api/projects/${other}/notes`)).toBe(404);
+    expect(await status({ text: 'a', drawing: OLD_RUN, section: other })).toBe(409);
+    const { id } = (await owner.post(url, { text: 'a' })).json();
+    expect([await status({}, `${url}/${id}`), await status({ removed: false }, `${url}/${id}`), await status({ point: [1, 2] }, `${url}/${id}`)]).toEqual([400, 400, 400]);
+    expect(await status({ text: 'b' }, `/api/projects/${other}/notes/${id}`)).toBe(404);
+  });
+
+  it('links projects without giving away the names of private ones', async () => {
+    const owner = await admin(), person = await one(), engineer = await two(), [{ id: project }] = await projectsOf(owner), url = `/api/projects/${project}/links`;
+    const { id: secret } = (await engineer.post('/api/projects', { name: 'Secret' })).json();
+    await share(owner, project, person, 'editor');
+    const { id: own } = (await person.post('/api/projects', { name: 'Own' })).json();
+    expect((await person.post(url, { add: { project: secret } })).statusCode).toBe(404);
+    for (const address of ['javascript:alert(1)', 'example.com', '']) expect((await person.post(url, { add: { url: address } })).statusCode).toBe(400);
+    expect((await person.post(url, { add: { project } })).statusCode).toBe(400);
+    await owner.post(url, { add: { project: secret, description: 'Next to it' } });
+    await person.post(url, { add: { project: own } });
+    const links = (await person.post(url, { add: { url: 'https://example.com/plan', description: 'Permit' } })).json() as ProjectLink[];
+    expect(links).toMatchObject([{ url: null, project: null, description: 'Next to it' }, { url: null, project: { id: own, name: 'Own' } }, { url: 'https://example.com/plan', project: null }]);
+    expect((await owner.get(url)).json()[0].project.name).toBe('Secret');
+    expect((await person.post(url, { remove: links[2].id })).json()).toHaveLength(2);
+    await share(owner, project, person, 'reviewer');
+    expect([(await person.get(url)).statusCode, (await person.post(url, { remove: links[0].id })).statusCode]).toEqual([200, 403]);
+  });
+
+  it('shows another drawing in its latest version, or as it was at a checkpoint', async () => {
+    const owner = await admin(), { id: copy } = (await owner.post(`/api/drawings/${OLD_RUN}/copy`, { name: 'Next door' })).json(), url = `/api/drawings/${OLD_RUN}/references`;
+    const [reference] = (await owner.post(url, { add: { drawing: copy } })).json() as DrawingReference[];
+    expect(reference).toMatchObject({ drawing: { id: copy, name: 'Next door' }, checkpoint: null, visible: true });
+    const lines = async () => ((await owner.get(`${url}/${reference.id}`)).json() as ReferenceLines).lines;
+    expect(await lines()).toEqual([{ layer: 'road_left_edges', points: [[0, 0], [1, 0]] }]);
+    const { id: checkpoint } = (await owner.post(`/api/drawings/${copy}/checkpoints`, { name: 'First' })).json();
+    await owner.post(`/api/drawings/${copy}/draft`, move(0, 0, 0.1234567890123));
+    expect((await lines())[0].points).toEqual([[0, 0.1234567890123], [1, 0]]);
+    expect((await owner.post(url, { change: { id: reference.id, checkpoint, visible: false } })).json()).toMatchObject([{ checkpoint: { id: checkpoint, name: 'First' }, visible: false }]);
+    expect((await lines())[0].points).toEqual([[0, 0], [1, 0]]);
+    // Looking at it changed neither drawing.
+    expect((await owner.get(`/api/drawings/${OLD_RUN}/draft`)).json().revision).toBe(0);
+    expect((await owner.get(`/api/drawings/${copy}/draft`)).json().revision).toBe(1);
+    // A copy shows the same drawings underneath.
+    const { id: second } = (await owner.post(`/api/drawings/${OLD_RUN}/copy`, { name: 'Second' })).json();
+    expect((await owner.get(`/api/drawings/${second}/references`)).json()).toMatchObject([{ drawing: { id: copy }, checkpoint: { id: checkpoint }, visible: false }]);
+    const status = async (body: object) => (await owner.post(url, body)).statusCode;
+    expect([await status({ add: { drawing: copy } }), await status({ add: { drawing: OLD_RUN } }), await status({ add: { drawing: UNKNOWN } }), await status({ add: { drawing: second, checkpoint } }), await status({ change: { id: reference.id } }), await status({})])
+      .toEqual([409, 400, 404, 404, 400, 400]);
+    expect((await owner.post(url, { remove: reference.id })).json()).toEqual([]);
+    expect(await status({ remove: reference.id })).toBe(404);
+  });
+
+  it('shows a referenced drawing only to people who may open it', async () => {
+    const owner = await admin(), person = await one(), engineer = await two();
+    // The engineer has a drawing of their own, and the admin's project is shared with both.
+    await writeRun(NEW_RUN);
+    await engineer.post('/api/runs', {});
+    await projectsOf(engineer);
+    const [{ id: project }] = (await projectsOf(owner)).filter(item => item.drawings.some(drawing => drawing.id === OLD_RUN)), url = `/api/drawings/${OLD_RUN}/references`;
+    await share(owner, project, person, 'editor');
+    await share(owner, project, engineer, 'editor');
+    expect((await person.post(url, { add: { drawing: NEW_RUN } })).statusCode).toBe(404);
+    const [reference] = (await engineer.post(url, { add: { drawing: NEW_RUN } })).json() as DrawingReference[];
+    expect(reference.drawing?.id).toBe(NEW_RUN);
+    expect((await engineer.get(`${url}/${reference.id}`)).statusCode).toBe(200);
+    expect((await person.get(url)).json()).toEqual([{ id: reference.id, drawing: null, checkpoint: null, visible: true }]);
+    expect((await person.get(`${url}/${reference.id}`)).statusCode).toBe(404);
+    expect((await person.post(url, { change: { id: reference.id, checkpoint: null } })).statusCode).toBe(404);
+    // A viewer sees references but does not change them.
+    await share(owner, project, engineer, 'viewer');
+    expect([(await engineer.get(url)).statusCode, (await engineer.post(url, { remove: reference.id })).statusCode]).toEqual([200, 403]);
   });
 
   it('puts a new run in the chosen project, or in a personal one', async () => {

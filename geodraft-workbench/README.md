@@ -39,11 +39,13 @@ src/
     smart-drafting/  Drafting step: typed commands, snaps, geometry checks and suggested corrections (docs/smart-drafting)
     checkpoints/  Named versions of a drawing: the list, making, looking at and restoring one
     sections/     Areas that divide the work on a drawing: dividing and splitting, the list, the map outlines, hiding and locking
+    notes/        Notes with pins, screenshots and files, and the project's own notes, files and links
+    references/   Lines of other drawings shown underneath: the list, the versions, the map layer
     export/       Manual-draft export to the engine
     admin/        Admin step: settings for everyone, one tab for each kind (drafting tools on or off, people)
 ```
 
-Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `checkpoints`, `sections` and `smart-drafting` ← `export` and `admin` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
+Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `checkpoints` and `sections` ← `notes`, `references` and `smart-drafting` ← `export` and `admin` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
 
 Inside the editor, `map/` holds what every drag shares: `trackDrag` (one preview per frame, then a drop or a cancel), `DragPreview` (the canvas the moving lines are drawn on) and the stacking order of the editor's map layers. `lib/line-index.ts` finds the lines near a point and `lib/editing-scope.ts` picks the lines one drag can change. Use these for a new tool instead of searching or redrawing the whole drawing.
 
@@ -126,8 +128,8 @@ Everyone signs in. A person has one role in the company, and one access level in
 | Access | May |
 | --- | --- |
 | Viewer | Open drawings and export them |
-| Reviewer | Also give feedback on suggested corrections |
-| Editor | Also edit, rename and copy drawings, add references and run extractions into the project |
+| Reviewer | Also give feedback on suggested corrections, write and resolve notes, add files, and set the status of a section |
+| Editor | Also edit, rename and copy drawings, attach references, add links and run extractions into the project |
 | Owner | Also change the details of the project, share it, archive it or its drawings, and take over a drawing someone else is editing |
 
 A project is **Private** (its members only) or **Team** (every engineer can view it). It always has an owner. Extractions go to **My drawings**, a private project of your own, unless you choose another. Drawings from before there was a login belong to the first admin.
@@ -155,7 +157,7 @@ Without a database (`GEODRAFT_DRAFT_STORAGE=files`) there is no login, and the s
 **Projects** shows the drawings you opened last, then every project with its drawings. The search looks at the name, number, client, location, description and owners of a project, and at the name of a drawing and the beginning of its ID. All its words must match.
 
 - **Reopening.** A drawing opens on the step, map position, map style, layers and section where you left it. Each person has their own, viewers too. A drawing you never opened starts on Edit, zoomed to its boundary.
-- **Save as copy** makes a second drawing in the same project, with every edit, checkpoint and section up to now. The two then change separately. Both use the files of the same run, so they share its report and its Smart Drafting references.
+- **Save as copy** makes a second drawing in the same project, with every edit, checkpoint, section and reference up to now. Notes stay with the original. The two then change separately. Both use the files of the same run, so they share its report and its Smart Drafting references.
 - **Archive** hides a project or a drawing and deletes nothing. **Show archived** lists them with **Restore**. An archived project takes no new extractions. "My drawings" cannot be archived.
 
 The header shows `Project / Drawing` and whether the edits are saved: *Saved*, *Saving*, *Not saved yet*, or what is wrong. Click it to save now. Next to it is how many edits there are since the last [checkpoint](#checkpoints).
@@ -207,7 +209,7 @@ Sections change nothing in the drawing. Lines are never cut at an edge, and the 
 - **Opening** a section zooms to it and dims the rest. **Show only** hides everything outside.
 - **Edit only inside** refuses edits that change anything outside. A line that crosses the edge can be edited up to it. Undo and redo always work. The lock is always on while the rest is hidden.
 
-Viewers can see and open sections. Editors can change them, also while someone else is editing the lines. The Projects page shows how many sections of a drawing are done.
+Viewers can see and open sections. Reviewers can also set the status. Editors can change everything, also while someone else is editing the lines. The Projects page shows how many sections of a drawing are done.
 
 | Endpoint | Does |
 | --- | --- |
@@ -215,6 +217,41 @@ Viewers can see and open sections. Editors can change them, also while someone e
 | `POST /api/drawings/:id/sections` | Makes changes together, all or none: `{ "add": [{ "name", "area", "color", … }], "change": [{ "id", … }], "remove": ["<id>"] }`. Returns the new list |
 
 An area is a list of outlines, each a list of `[longitude, latitude]`, saved without rounding. Dividing and splitting happen in the browser (`src/modules/sections/lib/divide.ts`), and two parts share the exact points of the cut. The lock is one check in the editor's reducer that covers every tool, and one in the drafting rules, so that a command can say why it stopped. Both use `src/shared/lib/area.ts`.
+
+### Notes, files and links
+
+Click **Notes** on the map, or type `NOTE` in Drafting. A note is about the drawing, a section or a place on the map, and is open or resolved. Notes on the whole project, its files and its links are on the Projects page under **Notes and links**.
+
+- **Screenshots.** Paste one into the note with Ctrl+V, or click **Screenshot of the map**. The browser asks first, and only the map is kept. Browsers allow this on `https` or on this PC only.
+- **Files** are PNG, JPEG, WebP and GIF images and PDF files of up to 20 MB. The server looks at the content, not at the name.
+- **Links** go to a web page or to another project.
+- Reviewers can write notes and resolve any of them. Only the author or an owner of the project can change or delete one.
+- Nothing here is exported.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET`, `POST /api/projects/:id/notes` | The list, or a new note: `{ "text", "drawing", "section", "point": [longitude, latitude] }`. Only `text` is required |
+| `POST /api/projects/:id/notes/:note` | Changes one: `text`, `section`, `point`, `{ "resolved": true }` or `{ "removed": true }` |
+| `GET`, `POST /api/projects/:id/files` | The list, or a new file: the bytes as the body, with `?name=…` and `&note=<id>` for a file of a note |
+| `GET /api/projects/:id/files/:file`, `POST …/remove` | The file itself, or remove it |
+| `GET`, `POST /api/projects/:id/links` | The list, or `{ "add": { "url" or "project", "description" } }` or `{ "remove": "<id>" }` |
+
+The files are in `automation_tool/output/attachments` (`GEODRAFT_ATTACHMENTS`), each under its ID. Their names and details are in the database. Removing a file or a note hides it, and the file stays on disk.
+
+### References
+
+A reference shows the lines of another drawing underneath this one, faded and dashed, like an external reference in AutoCAD. Click **References** on the map, or type `XREF` in Drafting. The lines are placed by their coordinates and cannot be selected, snapped to or edited, and they are not in the exported files.
+
+- A reference follows the **latest version** of the other drawing, or stays at one of its checkpoints. **Load again** gets edits made since it was loaded.
+- Hiding one is only for you. Attaching, detaching and choosing the version are for everyone, and need Editor access.
+- Someone who may not open the other drawing sees neither its lines nor its name.
+- A drawing can have 20 references. The references of a referenced drawing are not shown.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/drawings/:id/references` | The list |
+| `POST /api/drawings/:id/references` | `{ "add": { "drawing", "checkpoint" } }`, `{ "change": { "id", "checkpoint" } }` or `{ "remove": "<id>" }`. `checkpoint` is null for the latest version |
+| `GET /api/drawings/:id/references/:reference` | The lines |
 
 ### Saved drafts
 
@@ -241,11 +278,11 @@ Drawings are kept in PostgreSQL 17. `pnpm dev` starts it in Docker on `127.0.0.1
 | Command | Does |
 | --- | --- |
 | `pnpm db:start`, `pnpm db:stop` | Start or stop the database. Stopping keeps the data |
-| `pnpm db:backup [file]` | Save the database to a file, by default in `automation_tool/output/backups` |
-| `pnpm db:restore <file>` | Back up the present database, then replace it with the file |
+| `pnpm db:backup [file]` | Save the database to a file, by default in `automation_tool/output/backups`, and the attached files to `<file>.files` beside it |
+| `pnpm db:restore <file>` | Back up the present database, then replace it with the file and put back attached files that are missing |
 | `pnpm db:export-drafts <folder>` | Write the edited drawings as files again |
 
-A backup holds the edits, not the engine's run files. Copy `automation_tool/output` for those.
+A backup holds the edits and the attached files, not the engine's run files. Copy `automation_tool/output` for those.
 
 To use another PostgreSQL server, set `DATABASE_URL` in `.env`. Then back it up with its own tools.
 
@@ -257,9 +294,9 @@ Why editing and saving work this way, with measurements and known limits: [docs/
 
 ### Admin settings
 
-The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save, save as copy, checkpoint, section, open and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
+The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save, save as copy, checkpoint, section, note, references, open and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
 
-By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo, save, save as copy, checkpoint, section and open are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
+By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo, save, save as copy, checkpoint, section, note, references and open are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
 
 The road editing tools are the Edit step's own (`RoadEditingTools` and `EditorLayer`), shown on the Drafting step as well. Admin lists them under **Draw**, and their switches apply to Drafting only. There are no other commands for drawing lines. On the Drafting step they have the map's clicks and keys until a command starts, and get them back when it ends (`useRoadToolsActive`).
 

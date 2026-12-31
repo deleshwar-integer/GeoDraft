@@ -13,7 +13,7 @@ function IconButton({ icon: Icon, label, about, onClick }: { icon: LucideIcon; l
 
 /** The list of sections on the map's Sections card. `onLeave` closes the card, for what goes on elsewhere. */
 export function SectionsPanel({ onLeave }: { onLeave(): void }) {
-  const { sections, problem, mayEdit, change, projectArea, view, current, open, setView, draw, openDialog } = useSections();
+  const { sections, problem, mayEdit, mayReview, change, projectArea, view, current, open, setView, draw, openDialog } = useSections();
   const leave = (action: () => void) => () => { onLeave(); action(); };
   const done = sections?.filter(section => section.status === 'done').length ?? 0;
 
@@ -31,7 +31,7 @@ export function SectionsPanel({ onLeave }: { onLeave(): void }) {
         </>}
       </div>
       <div className="flex items-center gap-2">
-        {mayEdit ? <SelectField size="sm" className="w-[7rem] shrink-0" aria-label={`Status of ${name}`} value={status} onValueChange={value => void change({ change: [{ id, status: value as SectionStatus }] })}>
+        {mayReview ? <SelectField size="sm" className="w-[7rem] shrink-0" aria-label={`Status of ${name}`} value={status} onValueChange={value => void change({ change: [{ id, status: value as SectionStatus }] })}>
           {SECTION_STATUSES.map(item => <option key={item} value={item}>{STATUS_TEXT[item]}</option>)}
         </SelectField> : <span className="shrink-0 text-2xs font-medium text-surface-700">{STATUS_TEXT[status]}</span>}
         <span className="min-w-0 truncate text-2xs text-surface-500">{responsible?.name ?? 'Nobody responsible'}</span>

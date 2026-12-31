@@ -1,5 +1,5 @@
 /** Drafting tools that stay on whatever is saved: without them an engineer could lose work, be unable to correct a mistake, or have no tool at all. */
-export const ALWAYS_ON: readonly string[] = ['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'OPEN', 'ROADSELECT'];
+export const ALWAYS_ON: readonly string[] = ['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'NOTE', 'XREF', 'OPEN', 'ROADSELECT'];
 
 /** Tools that are on until an administrator switches them off. Every other tool is off until it is switched on. */
 const ON_BY_DEFAULT: readonly string[] = [

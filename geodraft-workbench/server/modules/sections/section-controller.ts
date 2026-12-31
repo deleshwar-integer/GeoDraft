@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { SECTION_LIMITS, SECTION_STATUSES, type SectionArea, type SectionChanges, type SectionFields } from '../../../shared/sections/section-api.ts';
 import { jsonObject } from '../../http/json-body.ts';
 import { problem } from '../../http/replies.ts';
+import { Refusal } from '../../http/refusal.ts';
 import { isUuid } from '../projects/project-store.ts';
 import { readText } from '../projects/project-text.ts';
 import type { SectionStore } from './section-store.ts';
@@ -84,12 +85,18 @@ function readChanges(body: unknown): SectionChanges {
   return changes;
 }
 
+const isStatusOnly = ({ add, change = [], remove }: SectionChanges) => !add?.length && !remove?.length
+  && change.every(item => Object.keys(item).every(key => key === 'id' || key === 'status'));
+
 export function registerSectionController(app: FastifyInstance, { sections }: { sections: SectionStore }) {
   app.get<DrawingRoute>('/api/drawings/:id/sections', { config: { access: { drawing: 'viewer' } } }, request => sections.list(request.params.id));
 
-  app.post<DrawingRoute>('/api/drawings/:id/sections', { config: { access: { drawing: 'editor' } } }, async (request, reply) => {
+  app.post<DrawingRoute>('/api/drawings/:id/sections', { config: { access: { drawing: 'reviewer' } } }, async (request, reply) => {
     try {
-      return await sections.change(request.user!, request.params.id, readChanges(request.body));
+      const changes = readChanges(request.body);
+      // A reviewer says how far a section is. The rest is for editors.
+      if (request.access === 'reviewer' && !isStatusOnly(changes)) throw new Refusal(403, 'You can review this project, but not change its sections. Ask its owner for access.');
+      return await sections.change(request.user!, request.params.id, changes);
     } catch (error) {
       if (error instanceof Invalid) return problem(reply, 400, error.message);
       throw error;

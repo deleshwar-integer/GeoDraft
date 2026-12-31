@@ -1,0 +1,13 @@
+.note-pin {
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff;
+  border-radius: 8px 8px 8px 0;
+  background: #facc15;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  color: #422006;
+  cursor: pointer;
+}
+.note-pin-resolved { background: #cbd5e1; }
+.note-pin-selected { border-color: #2563eb; }
+.note-pin:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }

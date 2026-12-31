@@ -124,7 +124,7 @@ export class PostgresDraftStore implements DraftStore {
     }
   }
 
-  /** Make a drawing of its own from the saved state of this one, with all its edits, checkpoints and sections, so that they can still be taken back there. Returns its id. */
+  /** Make a drawing of its own from the saved state of this one, with all its edits, checkpoints, sections and references, so that they can still be taken back there. Notes stay with the original. Returns its id. */
   async copy(id: string, name: string, userId: string): Promise<string> {
     return this.database.transaction(async client => {
       this.refuseNotCopied(id);
@@ -140,6 +140,8 @@ export class PostgresDraftStore implements DraftStore {
         SELECT $2, revision, name, comment, kind, document, sections, user_id, created_at FROM checkpoints WHERE drawing_id = $1`, [id, copy]);
       await client.query(`INSERT INTO sections (drawing_id, id, number, name, area, color, status, responsible_id, notes, created_at, updated_at)
         SELECT $2, id, number, name, area, color, status, responsible_id, notes, created_at, updated_at FROM sections WHERE drawing_id = $1`, [id, copy]);
+      await client.query(`INSERT INTO drawing_references (drawing_id, referenced_id, checkpoint_id, visible, user_id, created_at)
+        SELECT $2, referenced_id, checkpoint_id, visible, user_id, created_at FROM drawing_references WHERE drawing_id = $1`, [id, copy]);
       await client.query(`INSERT INTO workspace_states (user_id, drawing_id, view) SELECT user_id, $2, view FROM workspace_states
         WHERE drawing_id = $1 AND user_id = $3`, [id, copy, userId]);
       await record(client, { userId, action: 'drawing-copied', projectId, drawingId: copy, details: { from: id, name } });

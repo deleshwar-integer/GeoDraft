@@ -6,7 +6,7 @@ The same list is in the workbench under Drafting settings, on the **Commands** a
 
 Lines and arcs are drawn with the road editing tools at the start of the toolbar above the map, not with a command.
 
-By default only `FILLET`, `VSNAP`, `LAYER`, `UNDO`, `REDO`, `SAVE`, `SAVEAS`, `CHECKPOINT`, `SECTION` and `OPEN` are on. An administrator switches the others on in the [Admin step](../../README.md#admin-settings).
+By default only `FILLET`, `VSNAP`, `LAYER`, `UNDO`, `REDO`, `SAVE`, `SAVEAS`, `CHECKPOINT`, `SECTION`, `NOTE`, `XREF` and `OPEN` are on. An administrator switches the others on in the [Admin step](../../README.md#admin-settings).
 
 Type a name or an alias over the map and press Enter or Space. Upper and lower case make no difference. The capital letter of an option is the part you need to type, such as `R` for Radius.
 
@@ -82,6 +82,8 @@ Type a name or an alias over the map and press Enter or Space. Upper and lower c
 | `SAVEAS` |  | Save the drawing as a copy with another name | Nothing |  |
 | `CHECKPOINT` |  | Keep the drawing as it is now, to come back to later | Nothing |  |
 | `SECTION` |  | Divide the drawing into sections, and open, hide or lock them | Nothing |  |
+| `NOTE` |  | Write a note about the drawing, a section or a place | Nothing |  |
+| `XREF` | `XR` | Show other drawings underneath, read-only | Nothing |  |
 | `OPEN` |  | Go to the list of projects and drawings | Nothing |  |
 
 `FILLET` and `CHAMFER` trim both lines to the new corner. A line that goes on more than 20 ft past the corner, such as the main road at a T junction, stays whole, and only the other line is trimmed.
