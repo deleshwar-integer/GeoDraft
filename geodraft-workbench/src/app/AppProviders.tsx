@@ -8,6 +8,7 @@ import { FieldProvider } from '../modules/field';
 import { LayersProvider } from '../modules/layers';
 import { ProjectsProvider } from '../modules/projects';
 import { RunProvider } from '../modules/run';
+import { SectionsProvider } from '../modules/sections';
 import { SmartDraftingProvider } from '../modules/smart-drafting';
 import { ViewportClipProvider } from '../modules/viewport-clip';
 import { ThemeProvider } from './theme';
@@ -20,11 +21,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <CadProvider>
           <RunProvider>
             <LayersProvider>
-              <EditorProvider><CheckpointsProvider>
+              <EditorProvider><CheckpointsProvider><SectionsProvider>
                 <SmartDraftingProvider>
                   <ViewportClipProvider>{children}</ViewportClipProvider>
                 </SmartDraftingProvider>
-              </CheckpointsProvider></EditorProvider>
+              </SectionsProvider></CheckpointsProvider></EditorProvider>
             </LayersProvider>
           </RunProvider>
         </CadProvider>

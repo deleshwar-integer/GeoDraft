@@ -3,7 +3,7 @@ import type { LngLat } from '../../../../shared/types/geo';
 import { Drawing, LOCKED_VERTICES, type SourceLine } from '../drawing';
 import { workFrame } from '../geo/work-frame';
 import { arc, node } from '../geometry/element';
-import { pathFromPoints, pathNodes, pathOf } from '../geometry/path';
+import { pathFromPoints, pathNodes, pathOf, subPath } from '../geometry/path';
 import type { Vec } from '../geometry/vec';
 import { shiftTogether } from '../ops/roads';
 import { moveNodes } from '../ops/vertices';
@@ -95,6 +95,20 @@ describe('rules', () => {
     const region = { minX: 5, minY: -5, maxX: 25, maxY: 5 }, { path } = c.drawing.get('a')!;
     expect(rules(plan([{ type: 'set', id: 'a', path: moveNodes(path, [1, 2], ([x, y]) => [x, y + 1]) }], { region }), c)).toEqual([]);
     expect(rules(plan([{ type: 'set', id: 'a', path: moveNodes(path, [3], ([x, y]) => [x, y + 0.001]) }], { region }), c)).toEqual(['outside-region:block']);
+  });
+
+  it('keeps edits in the locked section, whatever rules are turned off', () => {
+    const section = { name: 'North', area: [[[-5, -5], [15, -5], [15, 5], [-5, 5]] as Vec[]] };
+    const c = context([source('a', 'observed_road_edges', [[0, 0], [10, 0], [20, 0], [60, 0]]), source('far', 'x', [[50, 9], [60, 9]])], { section });
+    const { path } = c.drawing.get('a')!, move = (index: number): Change => ({ type: 'set', id: 'a', path: moveNodes(path, [index], ([x, y]) => [x, y + 1]) });
+    expect(rules(plan([move(1)]), c)).toEqual([]);
+    expect(checkPlan(plan([move(2)]), c)).toMatchObject({ blocked: true, problems: [{ rule: 'section', message: expect.stringContaining('“North”') }] });
+    // Broken in two inside: the part outside goes to the new line as it is.
+    const rest = subPath(path, 0.6, path.els.length);
+    expect(rules(plan([{ type: 'set', id: 'a', path: subPath(path, 0, 0.5) }, { type: 'add', layer: 'observed_road_edges', path: rest, properties: {} }]), c)).toEqual([]);
+    expect(rules(plan([{ type: 'remove', id: 'a' }]), c)).toEqual(['section:block']);
+    expect(rules(plan([{ type: 'set', id: 'a', properties: { note: 1 } }]), c)).toEqual([]);
+    expect(rules(plan([{ type: 'set', id: 'far', properties: { note: 1 } }]), c)).toEqual(['section:block']);
   });
 
   it('warns about broken joints, square corners and smooth joins', () => {

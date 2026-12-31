@@ -1,0 +1,16 @@
+/* Over the map, but under the drag handles. */
+.section-shade { fill: #0b1220; }
+/* Hides what is outside, as if only the section existed. */
+.section-shade-only { fill: var(--color-surface-50); }
+.leaflet-tooltip.section-label {
+  border: 0;
+  border-radius: 4px;
+  padding: 1px 5px;
+  box-shadow: none;
+  background: rgb(255 255 255 / 0.85);
+  color: #111827;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.leaflet-tooltip.section-label::before { display: none; }

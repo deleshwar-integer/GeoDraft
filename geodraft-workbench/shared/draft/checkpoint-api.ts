@@ -1,4 +1,5 @@
 // What the browser and the server say to each other about checkpoints: /api/drawings/:id/checkpoints and /restore.
+import type { Section } from '../sections/section-api.ts';
 import type { DraftDocument } from './draft-document.ts';
 
 /** A version of a drawing to come back to. All but the manual ones are made by GeoDraft itself. */
@@ -12,10 +13,13 @@ export interface Checkpoint {
   /** Who made it, or whose action it was made for. */
   author: string | null;
   createdAt: string;
+  /** How many sections it holds, or null for one from before there were sections. Restoring that one leaves them as they are. */
+  sections: number | null;
 }
 
 export interface CheckpointDocument {
   document: DraftDocument;
+  sections: Section[] | null;
 }
 
 export interface RestoreRequest {

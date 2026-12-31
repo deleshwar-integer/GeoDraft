@@ -12,7 +12,7 @@ import {
 } from './commands/prompt';
 import type { CommandDefinition, CommandRegistry } from './commands/registry';
 import type { VerifiedWidth } from './ops/roads';
-import { checkPlan, DEFAULT_RULES, type RuleSettings, type Verdict } from './rules/check';
+import { checkPlan, DEFAULT_RULES, type EditSection, type RuleSettings, type Verdict } from './rules/check';
 import type { EditPlan } from './rules/plan';
 import { acquire, aidCursor, DEFAULT_MODES, snapTo, type Acquired, type Snap, type SnapMode, type SnapPoint } from './snap/snap';
 
@@ -54,6 +54,8 @@ export interface SessionHost {
   snapPoints(): readonly SnapPoint[];
   verifiedWidths(): readonly VerifiedWidth[];
   boundary(): Path | null;
+  /** The section that edits have to stay in, or null for none. */
+  section(): EditSection | null;
   layer(): string;
   layerVisible(layer: string): boolean;
   layerLocked(layer: string): boolean;
@@ -66,6 +68,8 @@ export interface SessionHost {
   openDrawings(): boolean;
   saveAs(): boolean;
   makeCheckpoint(): boolean;
+  /** Show the sections. Returns false when the drawing cannot have any. */
+  showSections(): boolean;
   zoom(target: ZoomTarget): void;
   regenerate(): void;
   /** Open or close the list of layers. Returns whether it is open now. */
@@ -192,7 +196,7 @@ export class DraftingSession {
       area: squareMetres => formatArea(squareMetres, host.unit()),
       position: p => session.describePosition(p),
       host: {
-        undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), openDrawings: () => host.openDrawings(), saveAs: () => host.saveAs(), makeCheckpoint: () => host.makeCheckpoint(), zoom: target => host.zoom(target),
+        undo: () => session.step('undo'), redo: () => session.step('redo'), save: () => host.save(), openDrawings: () => host.openDrawings(), saveAs: () => host.saveAs(), makeCheckpoint: () => host.makeCheckpoint(), showSections: () => host.showSections(), zoom: target => host.zoom(target),
         regenerate: () => host.regenerate(), toggleLayers: () => host.toggleLayers(), analyze: ids => host.analyze(ids),
       },
     };
@@ -209,7 +213,7 @@ export class DraftingSession {
     const layers = new Set(plan.changes.map(change => change.type === 'add' ? change.layer : drawing.get(change.id)?.layer ?? ''));
     return checkPlan(plan, {
       drawing, settings: this.settings.rules, lockedLayers: new Set([...layers].filter(layer => host.layerLocked(layer))),
-      verifiedWidths: host.verifiedWidths(), boundary: host.boundary(), length: metres => formatLength(metres, host.unit()),
+      verifiedWidths: host.verifiedWidths(), boundary: host.boundary(), section: host.section(), length: metres => formatLength(metres, host.unit()),
     });
   }
 
@@ -255,7 +259,7 @@ export class DraftingSession {
     if (!this.registry.allows(command)) { this.say(`${command.name} is switched off by the administrator.`, 'error'); return; }
     if (this.run && !command.transparent) this.cancel(false);
     if (log) this.say(command.name, 'command');
-    if (!command.transparent && !['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'OPEN'].includes(command.name)) this.lastCommand = command;
+    if (!command.transparent && !['UNDO', 'REDO', 'SAVE', 'SAVEAS', 'CHECKPOINT', 'SECTION', 'OPEN'].includes(command.name)) this.lastCommand = command;
     this.launch(command.name, command.run(this.context));
   }
 

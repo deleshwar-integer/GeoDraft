@@ -67,7 +67,8 @@ function RestoreDialog({ checkpoint, onClose }: { checkpoint: Checkpoint; onClos
       <DialogHeader>
         <DialogTitle>Restore “{checkpoint.name}”?</DialogTitle>
         <DialogDescription>
-          The drawing goes back to how it was on {new Date(checkpoint.createdAt).toLocaleString()}. Your present drawing is kept as a checkpoint first. To take this back, restore that one: Undo does not go past a restore.
+          The drawing goes back to how it was on {new Date(checkpoint.createdAt).toLocaleString()}. Your present drawing is kept as a checkpoint first. To take this back, restore that one: Undo does not go past a restore.{' '}
+          {checkpoint.sections === null ? 'This checkpoint holds no sections, so they stay as they are.' : 'Its sections go back too.'}
         </DialogDescription>
       </DialogHeader>
       <form className="grid gap-4" onSubmit={event => void submit(event)}>

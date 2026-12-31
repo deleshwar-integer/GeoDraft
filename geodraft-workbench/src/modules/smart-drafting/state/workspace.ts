@@ -1,6 +1,7 @@
 import type { FeatureCollection } from 'geojson';
 import { revisionOf, type DraftDocument } from '../../../../shared/draft/draft-document';
 import type { DraftTransaction } from '../../../../shared/draft/draft-transactions';
+import type { LngLat } from '../../../shared/types/geo';
 import { getRunDrafting, type RunDrafting } from '../api/drafting-api';
 import { applyPlan, drawingLines, editTag, isRoadLayer, originalLines, outlinesFromCollection, tagLabel } from '../adapter/document';
 import { measuredWidths, referenceLines, referencePoints, sourceLayer, verifiedWidths } from '../adapter/references';
@@ -14,7 +15,7 @@ import { workFrame } from '../core/geo/work-frame';
 import type { Box } from '../core/geometry/element';
 import { decodePath, type Path } from '../core/geometry/path';
 import { roadKey, type VerifiedWidth } from '../core/ops/roads';
-import type { Verdict } from '../core/rules/check';
+import type { EditSection, Verdict } from '../core/rules/check';
 import type { EditPlan } from '../core/rules/plan';
 import { DraftingSession, type DraftingSettings, type SessionHost } from '../core/session';
 import type { SnapPoint } from '../core/snap/snap';
@@ -33,15 +34,15 @@ export interface LayerData { layer: string; visible: boolean; data?: FeatureColl
 /** What the workspace asks of the application. `dispatch` must have taken effect when it returns. */
 export interface WorkspacePorts {
   dispatch(action: { type: 'commit-document'; doc: DraftDocument; tag: string } | { type: 'undo' } | { type: 'redo' }): void;
-  current(): { drawingId: string | null; doc: DraftDocument; past: readonly DraftTransaction[]; future: readonly DraftTransaction[] };
+  current(): { drawingId: string | null; doc: DraftDocument; past: readonly DraftTransaction[]; future: readonly DraftTransaction[]; editArea?: { name: string; area: LngLat[][] } | null };
   layers(): readonly LayerData[];
   /** Returns false when every edit is saved already. */
   save(): boolean;
   showLayer(layer: string, visible: boolean): void;
 }
 
-/** Both return false when they are not possible now. */
-export interface FileActions { open(): boolean; saveAs(): boolean; checkpoint(): boolean }
+/** All return false when they are not possible now. */
+export interface FileActions { open(): boolean; saveAs(): boolean; checkpoint(): boolean; sections(): boolean }
 
 /** The map, as far as the workspace needs it. */
 export interface ViewPort {
@@ -95,6 +96,7 @@ export class DraftingWorkspace implements SessionHost {
   private referenceDrawing: Drawing | null = null;
   private frameOfDrawing: DrawingFrame | null = null;
   private da: Path | null = null;
+  private limits: { editArea: unknown; frame: unknown; section: EditSection | null } = { editArea: null, frame: null, section: null };
   private widths: readonly VerifiedWidth[] = [];
   private points: readonly SnapPoint[] = [];
   private visible: ReadonlySet<string> = new Set();
@@ -209,6 +211,13 @@ export class DraftingWorkspace implements SessionHost {
   snapPoints = () => this.points;
   verifiedWidths = () => this.widths;
   boundary = () => this.da;
+  section = (): EditSection | null => {
+    const { editArea = null } = this.ports.current(), { frame } = this.current;
+    if (this.limits.editArea !== editArea || this.limits.frame !== frame) {
+      this.limits = { editArea, frame, section: editArea && { name: editArea.name, area: editArea.area.map(ring => ring.map(point => frame.toLocal(point))) } };
+    }
+    return this.limits.section;
+  };
   layer = () => this.store.get().layer;
   layerVisible = (layer: string) => this.visible.has(layer);
   layerLocked = (layer: string) => this.store.get().preferences.locked.includes(layer);
@@ -247,6 +256,7 @@ export class DraftingWorkspace implements SessionHost {
   openDrawings = () => this.files?.open() ?? false;
   saveAs = () => this.files?.saveAs() ?? false;
   makeCheckpoint = () => this.files?.checkpoint() ?? false;
+  showSections = () => this.files?.sections() ?? false;
   zoom = (target: ZoomTarget) => this.view?.zoom(target);
   regenerate = () => this.view?.regenerate();
   showTab = (tab: InspectorTab) => {

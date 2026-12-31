@@ -51,8 +51,8 @@ export function CheckpointsProvider({ children }: { children: ReactNode }) {
   useEffect(() => { openDialog(null); }, [drawingId]);
 
   const look = useCallback((checkpoint: Checkpoint) => attempt(async () => {
-    const { document } = await getCheckpointDocument(drawingId, checkpoint.id);
-    show({ drawingId, checkpoint, doc: document });
+    const { document, sections } = await getCheckpointDocument(drawingId, checkpoint.id);
+    show({ drawingId, checkpoint, doc: document, sections });
   }), [drawingId, attempt, show]);
 
   const checkpoints = loaded?.drawingId === drawingId ? loaded.checkpoints : null;

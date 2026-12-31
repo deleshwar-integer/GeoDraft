@@ -10,6 +10,7 @@ import { addLocalEdgeControl, deformAutomaticDetail, deformEdgeDetail, deformLoc
 import { moveRawEdgeVertices } from '../lib/raw-edge-edit';
 import { redrawEdgeSection, type EdgeTrace } from '../lib/edge-redraw';
 import { edgePath } from '../lib/local-edge-edit';
+import { changesOutside, type LineEdit } from '../../../shared/lib/area';
 import { localFrame, nearestSegment } from '../../../shared/lib/geo-math';
 import { culDeSacEdit, culDeSacOwners, fitCulDeSac, type CulOptions } from '../lib/cul-de-sac';
 import type { FeatureCollection } from 'geojson';
@@ -73,6 +74,15 @@ export interface EditorState {
   restoredFrom: string | null;
   /** Someone else is editing, or this person may only look. */
   readOnly: boolean;
+  /** Where edits are allowed, or null for everywhere. */
+  editArea: EditArea | null;
+  /** Counts the edits that were refused because they reached outside `editArea`. */
+  refused: number;
+}
+
+export interface EditArea {
+  name: string;
+  area: LngLat[][];
 }
 
 export type EditorAction =
@@ -86,6 +96,7 @@ export type EditorAction =
   | { type: 'edit-saved-curve'; id: string; slot: number; change: CurveChange }
   | { type: 'begin'; drawingId: string | null; draft: StoredDraft | null; session?: string; pending?: DraftTransaction[] }
   | { type: 'set-read-only'; readOnly: boolean }
+  | { type: 'set-edit-area'; editArea: EditArea | null }
   /** The server has saved these edits. */
   | { type: 'acknowledge'; drawingId: string; operationIds: string[] }
   /** Save this window's drawing over a draft that changed elsewhere, or that does not have it yet. */
@@ -190,6 +201,8 @@ export const initialEditorState: EditorState = {
   dirty: false,
   restoredFrom: null,
   readOnly: false,
+  editArea: null,
+  refused: 0,
 };
 
 /** Delete points and keep the lines they belonged to selected, so editing can carry on without re-selecting. */
@@ -229,16 +242,40 @@ function selectedVertexCount(selection: Selection) {
 
 /** What may change the drawing while it is read-only: loading it. */
 const LOADING: ReadonlySet<EditorAction['type']> = new Set(['begin', 'load-layer', 'acknowledge']);
+/**
+ * What may reach outside the area for edits. Undo and redo go back to a state that was allowed. The next two are about the
+ * whole drawing. Drafting commands check the area themselves, with their other rules, so that they can say what is wrong.
+ */
+const ANYWHERE: ReadonlySet<EditorAction['type']> = new Set(['undo', 'redo', 'revert', 'save-over', 'commit-document']);
+
+function reachesOutside({ doc, pending, editArea }: EditorState, next: EditorState): boolean {
+  if (!editArea) return false;
+  const known = new Set(pending), lines = new Set<string>(), edits: LineEdit[] = [];
+  for (const { changes } of next.pending.filter(edit => !known.has(edit))) {
+    for (const change of changes) {
+      if (change.type === 'SET_OBJECT') edits.push({ before: change.before?.points ?? null, after: change.after?.points ?? null });
+      else lines.add('featureId' in change ? change.featureId : change.feature.id);
+    }
+  }
+  for (const id of lines) edits.push({ before: doc.lines[id]?.points ?? null, after: next.doc.lines[id]?.points ?? null });
+  return changesOutside(editArea.area, edits);
+}
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
   if (action.type === 'set-read-only') return state.readOnly === action.readOnly ? state : { ...state, readOnly: action.readOnly };
+  if (action.type === 'set-edit-area') return { ...state, editArea: action.editArea };
   const next = reduce(state, action);
   // Every edit, whichever tool it comes from, becomes a pending transaction. So this one check covers them all.
-  if (state.readOnly && next.pending !== state.pending && !LOADING.has(action.type)) return state;
-  return next.readOnly === state.readOnly ? next : { ...next, readOnly: state.readOnly };
+  if (next.pending !== state.pending && !LOADING.has(action.type)) {
+    if (state.readOnly) return state;
+    if (!ANYWHERE.has(action.type) && reachesOutside(state, next)) return { ...state, refused: state.refused + 1 };
+  }
+  // Opening a drawing starts from a clean state, but these belong to the person and not to the drawing's edits.
+  const { readOnly, editArea, refused } = state;
+  return next.readOnly === readOnly && next.editArea === editArea ? next : { ...next, readOnly, editArea, refused };
 }
 
-function reduce(state: EditorState, action: Exclude<EditorAction, { type: 'set-read-only' }>): EditorState {
+function reduce(state: EditorState, action: Exclude<EditorAction, { type: 'set-read-only' | 'set-edit-area' }>): EditorState {
   switch (action.type) {
     case 'begin':
       // Kept edits come back whole. Layers they do not cover load from the engine afterwards.

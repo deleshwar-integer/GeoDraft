@@ -78,6 +78,7 @@ Commands, grips and suggestions all go through these rules in the browser. The e
 | Valid arc radius (0.3 m or more) | Block | only the value |
 | Outlines stay closed, and the DA boundary stays | Block | no |
 | No change outside the correction area | Block | no |
+| No change outside the open section, while it is locked | Block | no |
 | Verified road width (0.03 m tolerance) | Block | yes |
 | Largest correction (1.524 m, 5 ft) | Block | yes |
 | No self-crossing | Block | yes |

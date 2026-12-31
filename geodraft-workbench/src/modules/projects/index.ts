@@ -1,4 +1,4 @@
-export { openDrawing, saveView } from './api/projects-api';
+export { getMembers, openDrawing, saveView } from './api/projects-api';
 export { CopyDrawingDialog, RenameDrawingDialog } from './components/DrawingDialogs';
 export { ProjectsPage } from './components/ProjectsPage';
 export { ProjectSelect } from './components/ProjectSelect';

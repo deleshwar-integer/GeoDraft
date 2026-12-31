@@ -22,6 +22,7 @@ export interface DrawingSummary {
   openedAt: string | null;
   /** The latest version to come back to, or null. */
   checkpoint: { name: string; createdAt: string } | null;
+  sections: { total: number; done: number };
 }
 
 /** What a project is about. Only the name is required. */
@@ -64,6 +65,19 @@ export interface SavedView {
   /** The files of the visible layers. */
   layers: string[];
   step: string;
+  sections?: SectionsView;
+}
+
+/** How a person was looking at the sections. */
+export interface SectionsView {
+  /** The open section, or null for the whole drawing. */
+  current: string | null;
+  /** Everything outside it is hidden. */
+  only: boolean;
+  /** Edits outside it are refused. */
+  locked: boolean;
+  /** Whether the outlines are on the map. */
+  shown: boolean;
 }
 
 export interface OpenedDrawing {

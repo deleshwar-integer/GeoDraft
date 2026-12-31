@@ -30,6 +30,8 @@ import { HttpPlatEngine } from './modules/plats/http-plat-engine.ts';
 import { registerPlatController } from './modules/plats/plat-controller.ts';
 import { FileRunArtifacts } from './modules/runs/file-run-artifacts.ts';
 import { HttpRunEngine } from './modules/runs/http-run-engine.ts';
+import { registerSectionController } from './modules/sections/section-controller.ts';
+import { SectionStore } from './modules/sections/section-store.ts';
 import { registerRunController } from './modules/runs/run-controller.ts';
 import { HttpSatelliteEngine } from './modules/satellite/http-satellite-engine.ts';
 import { registerSatelliteController } from './modules/satellite/satellite-controller.ts';
@@ -85,6 +87,7 @@ export async function createApp(config: ServerConfig) {
     registerDraftController(app, { drafts });
     checkpoints = new CheckpointStore(database, drafts);
     registerCheckpointController(app, { checkpoints });
+    registerSectionController(app, { sections: new SectionStore(database) });
     // Do not wait, so that the server can start before the database.
     database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again with the next request.'));
   }

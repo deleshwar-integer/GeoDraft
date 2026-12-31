@@ -11,6 +11,7 @@ import { isBasemap, type BasemapId } from '../modules/map';
 import { CopyDrawingDialog, ProjectsPage, useDrawing, useProjects } from '../modules/projects';
 import { ReportPage } from '../modules/report';
 import { useRun } from '../modules/run';
+import { SectionDialogs, useSections } from '../modules/sections';
 import { useFileCommands, useSmartDrafting } from '../modules/smart-drafting';
 import { TOOL_PANEL_COLUMNS, TOOLS_WIDTH, useToolPanelWidth, type ToolPanelKind } from './hooks/useToolPanelWidth';
 import { useFileShortcuts } from './hooks/useFileShortcuts';
@@ -55,9 +56,10 @@ export function App() {
   const { drawing: drawingBoundary } = useBoundary();
   const { state } = useEditor();
   const { draft, tool, selection, readOnly } = state;
-  // Map clicks edit road lines only on the Edit step, and never while the DA outline is being drawn.
-  const editorActive = step === 'edit' && !drawingBoundary && !readOnly;
-  const draftingActive = step === 'draft' && draftingEnabled && !drawingBoundary && !readOnly;
+  const { available: hasSections, drawing: drawingSection, showPanel: showSections } = useSections(), drawingArea = drawingBoundary || !!drawingSection;
+  // Map clicks edit road lines only on the Edit step, and never while the DA outline or a section is being drawn.
+  const editorActive = step === 'edit' && !drawingArea && !readOnly;
+  const draftingActive = step === 'draft' && draftingEnabled && !drawingArea && !readOnly;
   // The Drafting step has the same road editing tools.
   const editing = (editorActive || draftingActive)
     && (draft.length > 0 || tool === 'draw' || selection.lineIds.length > 0 || Object.keys(selection.vertices).length > 0);
@@ -71,7 +73,8 @@ export function App() {
     open: () => { setStep('projects'); return true; },
     saveAs: () => { if (mayCopy) setCopying(true); return mayCopy; },
     checkpoint: () => { if (mayMake) openDialog({ kind: 'make' }); return mayMake; },
-  } : null, [available, mayCopy, mayMake, openDialog, setStep]);
+    sections: () => { if (hasSections) showSections(); return hasSections; },
+  } : null, [available, mayCopy, mayMake, openDialog, setStep, hasSections, showSections]);
   useFileCommands(files);
   // A copy starts from what the server has.
   const waiting = useSavedFirst(copying);
@@ -79,14 +82,14 @@ export function App() {
 
   // Esc leaves the full map, but only after the editor has nothing left to cancel.
   useEffect(() => {
-    if (!expanded || editing) return;
+    if (!expanded || editing || drawingSection) return;
     const onKey = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName);
       if (event.key === 'Escape' && !typing) setExpanded(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [expanded, editing]);
+  }, [expanded, editing, drawingSection]);
 
   return <div className="geodraft-shell flex h-full flex-col overflow-hidden">
     <div className="flex min-h-0 flex-1">
@@ -119,6 +122,7 @@ export function App() {
     </div>
     <AppFooter />
     <CheckpointDialogs />
+    <SectionDialogs />
     {copying && opened && <CopyDrawingDialog drawing={opened.drawing} waiting={waiting} onCopied={id => void openSavedRun(id)} onClose={() => setCopying(false)} />}
   </div>;
 }

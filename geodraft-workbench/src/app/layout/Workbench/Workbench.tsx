@@ -6,6 +6,7 @@ import { FieldOverlay, useField } from '../../../modules/field';
 import { LayerLoadingStatus, LayerOverlays, LayerPanel, ROAD_LAYER, useBoundaryBounds } from '../../../modules/layers';
 import { MapCanvas, MapToolbar, StreetView, type BasemapId } from '../../../modules/map';
 import { useRun } from '../../../modules/run';
+import { SectionsLayer, SectionsPanel, useSections } from '../../../modules/sections';
 import { CadBaseLayer, DraftedObjects, DraftingFrame, DraftingLayer, useDraftedLayers, useRoadToolsActive, useWorkspace } from '../../../modules/smart-drafting';
 import { ClipToggle, ClippedRoadsOverlay, useViewportClip } from '../../../modules/viewport-clip';
 import { SavedView } from './SavedView';
@@ -41,7 +42,7 @@ export function Workbench({ editorActive, draftingActive, step, basemap, onBasem
   const draftedLayers = useDraftedLayers();
   const roadTools = useRoadToolsActive(draftingActive);
   const editing = editorActive || roadTools;
-  const { workspace } = useWorkspace();
+  const { workspace } = useWorkspace(), { available: hasSections, current: section, panelRequests } = useSections();
   // The editor draws the road lines itself, clipping replaces the plain mapped roads, and Drafting draws the outlines it changed.
   const handledElsewhere = useMemo(() => [...EDITABLE_LAYERS, ...(clipping ? [ROAD_LAYER] : []), ...draftedLayers], [clipping, draftedLayers]);
 
@@ -61,10 +62,12 @@ export function Workbench({ editorActive, draftingActive, step, basemap, onBasem
           <EditorLayer active={editing} rowUpdates={editorActive || workspace.allows('ROADBOCROW')} />
           <DraftedObjects />
           <DraftingLayer active={draftingActive} />
+          <SectionsLayer />
         </>}
         <StreetView measurement={{ lines: measurementLines, survey: scan?.map, basemap: basemap === 'google' ? 'google' : 'satellite' }} />
         <MapToolbar basemap={basemap} onBasemapChange={onBasemapChange} expanded={expanded}
           onToggleExpanded={onToggleExpanded} fitBounds={showScan ? null : fitBounds} measurementRoadPaths={measurementRoadPaths}
+          sections={hasSections && !showScan ? { label: section?.name ?? 'Sections', requests: panelRequests, content: close => <SectionsPanel onLeave={close} /> } : undefined}
           layers={<>
             <LayerPanel editable={EDITABLE_LAYERS} />
             <div className="border-t border-edge pt-1"><ClipToggle /></div>
