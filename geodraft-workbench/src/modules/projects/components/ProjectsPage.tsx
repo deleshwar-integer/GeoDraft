@@ -66,13 +66,13 @@ export function ProjectsPage({ openId, busy, problem: openProblem, onOpen, onExt
     <Button size="xs" aria-label={`Open ${name}`} disabled={!ready || busy} onClick={() => onOpen(id)}>Open</Button>;
 
   const drawingRow = (project: ProjectSummary, drawing: DrawingSummary) => {
-    const { id, name, ready, edits, updatedAt, archived, checkpoint } = drawing, inactive = archived || project.archived;
+    const { id, name, ready, edits, updatedAt, archived, checkpoint, sections } = drawing, inactive = archived || project.archived;
     return <li key={id} className="flex flex-wrap items-center gap-2 rounded-md border border-surface-200 px-2.5 py-1.5">
       <FileText size={14} className="shrink-0 text-surface-400" aria-hidden="true" />
       <span className="min-w-32 flex-1 truncate text-xs font-medium text-surface-900">{name}</span>
       {id === openId && <Badge tone="outline">Open now</Badge>}
       {archived && <Badge tone="outline">Archived</Badge>}
-      <span className="text-2xs text-surface-500">{ready ? `${editsText(edits)}${checkpoint ? ` · Last checkpoint: ${checkpoint.name}, ${new Date(checkpoint.createdAt).toLocaleDateString()}` : ''} · Saved ${new Date(updatedAt).toLocaleString()}` : <><Spinner label="Extracting" /> Extracting…</>}</span>
+      <span className="text-2xs text-surface-500">{ready ? `${editsText(edits)}${sections.total ? ` · ${sections.done} of ${sections.total} sections done` : ''}${checkpoint ? ` · Last checkpoint: ${checkpoint.name}, ${new Date(checkpoint.createdAt).toLocaleDateString()}` : ''} · Saved ${new Date(updatedAt).toLocaleString()}` : <><Spinner label="Extracting" /> Extracting…</>}</span>
       <span className="flex items-center gap-0.5">
         {ready && !inactive && includesAccess(project.access, 'editor') && <>
           <IconButton icon={Pencil} label="Rename" about={name} onClick={() => setDialog({ kind: 'rename', drawing })} />

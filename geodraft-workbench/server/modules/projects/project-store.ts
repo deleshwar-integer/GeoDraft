@@ -123,10 +123,11 @@ export class ProjectStore {
         FROM projects LEFT JOIN project_members AS mine ON mine.project_id = projects.id AND mine.user_id = $1
         WHERE mine.access IS NOT NULL OR projects.visibility = 'team' OR $2
         ORDER BY projects.updated_at DESC`, [user.id, user.role === 'admin']);
-      const drawings = await client.query<{ project_id: string; id: string; name: string; ready: boolean; edits: number; updated_at: Date; archived: boolean; opened_at: Date | null; checkpoint: string | null; checkpoint_at: Date | null }>(`
+      const drawings = await client.query<{ project_id: string; id: string; name: string; ready: boolean; edits: number; updated_at: Date; archived: boolean; opened_at: Date | null; checkpoint: string | null; checkpoint_at: Date | null; sections: DrawingSummary['sections'] }>(`
         SELECT drawings.project_id, drawings.id, drawings.name, runs.status = 'success' AS ready, drawings.updated_at,
           drawings.archived_at IS NOT NULL AS archived, workspace_states.opened_at,
           latest.name AS checkpoint, latest.created_at AS checkpoint_at,
+          (SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE status = 'done')) FROM sections WHERE drawing_id = drawings.id) AS sections,
           (SELECT count(*)::int FROM drawing_edits WHERE drawing_id = drawings.id) AS edits
         FROM drawings JOIN runs ON runs.id = drawings.run_id
           LEFT JOIN LATERAL (SELECT name, created_at FROM checkpoints WHERE drawing_id = drawings.id ORDER BY revision DESC, created_at DESC LIMIT 1) AS latest ON true
@@ -135,8 +136,8 @@ export class ProjectStore {
       return projects.rows.map(project => ({
         ...project,
         access: user.role === 'admin' ? 'owner' : project.access ?? 'viewer',
-        drawings: drawings.rows.filter(drawing => drawing.project_id === project.id).map(({ id, name, ready, edits, updated_at, archived, opened_at, checkpoint, checkpoint_at }): DrawingSummary =>
-          ({ id, name, ready, edits, archived, updatedAt: updated_at.toISOString(), openedAt: opened_at?.toISOString() ?? null,
+        drawings: drawings.rows.filter(drawing => drawing.project_id === project.id).map(({ id, name, ready, edits, updated_at, archived, opened_at, checkpoint, checkpoint_at, sections }): DrawingSummary =>
+          ({ id, name, ready, edits, archived, sections, updatedAt: updated_at.toISOString(), openedAt: opened_at?.toISOString() ?? null,
             checkpoint: checkpoint !== null && checkpoint_at ? { name: checkpoint, createdAt: checkpoint_at.toISOString() } : null })),
       }));
     });

@@ -1,3 +1,4 @@
+import { changesOutside } from '../../../../shared/lib/area';
 import { lockedNodes, OUTLINE_LAYERS, type Drawing } from '../drawing';
 import { elementLength, tangentAt } from '../geometry/element';
 import { flatten, pathNodes, selfCrossings, type Path } from '../geometry/path';
@@ -10,6 +11,7 @@ import { changedLines, type EditPlan } from './plan';
 /** Every rule, with how it behaves unless the engineer changes it. `fixed` rules cannot be turned off. */
 export const RULES = {
   'locked-layer': { name: 'Locked layers', mode: 'block', fixed: true },
+  'section': { name: 'Stay inside the locked section', mode: 'block', fixed: true },
   'locked-vertex': { name: 'Locked vertices', mode: 'block', fixed: true },
   'coordinates': { name: 'Valid coordinates', mode: 'block', fixed: true },
   'valid-radius': { name: 'Valid arc radius', mode: 'block', fixed: true },
@@ -41,12 +43,17 @@ export interface RuleSettings {
 
 export const DEFAULT_RULES: RuleSettings = { modes: {}, widthToleranceM: 0.03, maxDisplacementM: 1.524, minSegmentM: 0.02, minRadiusM: 0.3 };
 
+/** An area for edits, in the work frame. */
+export interface EditSection { name: string; area: Vec[][] }
+
 export interface RuleContext {
   drawing: Drawing;
   settings: RuleSettings;
   lockedLayers: ReadonlySet<string>;
   verifiedWidths: readonly VerifiedWidth[];
   boundary?: Path | null;
+  /** The section that edits have to stay in. */
+  section?: EditSection | null;
   /** Writes a length in the drawing's unit. */
   length(metres: number): string;
 }
@@ -93,6 +100,15 @@ export function checkPlan(plan: EditPlan, context: RuleContext): Verdict {
   // A break moves part of a line to a new one, and a join moves all of it, so a locked vertex may live on elsewhere.
   const survivors = lines.flatMap(({ after }) => after ? pathNodes(after) : []);
   const outline = context.boundary ? flatten(context.boundary) : null;
+
+  if (context.section) {
+    const { name, area } = context.section;
+    const edits = lines.map(({ before, after }) => {
+      const old = before && flatten(before.path);
+      return { before: old, after: after && before?.path === after ? old : after?.els.length ? flatten(after) : null };
+    });
+    if (changesOutside(area, edits)) report('section', `This reaches outside “${name}”. Edits are limited to that section. Unlock it to work outside.`);
+  }
 
   for (const { before, after, layer } of lines) {
     if (context.lockedLayers.has(layer)) report('locked-layer', `The layer ${layer} is locked. Unlock it to change its lines.`);

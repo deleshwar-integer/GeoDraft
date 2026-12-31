@@ -8,7 +8,7 @@ interface MapCardProps {
   open: boolean;
   onOpenChange(open: boolean): void;
   /** Text on the button that opens the card. */
-  label: string;
+  label: ReactNode;
   icon: ReactNode;
   /** Spoken name of the button, when it needs more than `label`. */
   buttonLabel?: string;

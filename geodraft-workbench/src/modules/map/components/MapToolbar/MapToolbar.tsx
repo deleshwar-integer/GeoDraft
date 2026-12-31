@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Layers, ListChecks, Maximize, Minimize, Ruler, Scan } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Grid2x2, Layers, ListChecks, Maximize, Minimize, Ruler, Scan } from 'lucide-react';
 import { Button } from '../../../../shared/ui';
 import type { Bounds, LngLat } from '../../../../shared/types/geo';
 import { useGoogleAvailable } from '../../hooks/useGoogleAvailable';
@@ -20,13 +20,15 @@ interface MapToolbarProps {
   fitBounds: Bounds | null;
   /** What the Layers card shows. Without it the toolbar has no Layers button. */
   layers?: ReactNode;
+  /** The Sections card. It opens when `requests` grows. Without it the toolbar has no Sections button. */
+  sections?: { label: string; requests: number; content(close: () => void): ReactNode };
   measurementRoadPaths?: readonly LngLat[][];
 }
 
 /** A coordinate search always shows at least this close, so the pin lands among streets and not on a country. */
 const SEARCH_ZOOM = 18;
 
-export function MapToolbar({ basemap, onBasemapChange, expanded, onToggleExpanded, fitBounds, layers, measurementRoadPaths = [] }: MapToolbarProps) {
+export function MapToolbar({ basemap, onBasemapChange, expanded, onToggleExpanded, fitBounds, layers, sections, measurementRoadPaths = [] }: MapToolbarProps) {
   const map = useMap();
   // One card open at a time: opening Layers closes Map options and the other way round. The ref holds the same
   // value as the state so a card closing can tell, before React has rendered, whether another card took over.
@@ -40,6 +42,11 @@ export function MapToolbar({ basemap, onBasemapChange, expanded, onToggleExpande
   const otherBasemaps = Object.values(BASEMAPS).filter(({ id }) => id !== basemap && (id !== 'google' || googleAvailable));
   const showCard = (next: MapCardId | null) => { openRef.current = next; setOpenCard(next); };
   const closeCard = () => showCard(null);
+  const requests = sections?.requests ?? 0, answered = useRef(requests);
+  useEffect(() => {
+    if (requests > answered.current) showCard('sections');
+    answered.current = requests;
+  }, [requests]);
   const changeOpen = (id: MapCardId) => (open: boolean) => showCard(nextOpenCard(openRef.current, id, open));
   // A card that closes hands focus back to its button, which would pull focus off the card that just opened.
   const keepFocusOnOpenCard = (event: Event) => { if (openRef.current) event.preventDefault(); };
@@ -62,6 +69,11 @@ export function MapToolbar({ basemap, onBasemapChange, expanded, onToggleExpande
 
   return <>
     <div className="absolute right-3 top-3 z-[1000] flex items-start gap-1.5">
+      {sections && <MapCard open={openCard === 'sections'} onOpenChange={changeOpen('sections')}
+        label={<span className="max-w-32 truncate">{sections.label}</span>} icon={<Grid2x2 size={11} aria-hidden="true" />} buttonLabel={sections.label === 'Sections' ? 'Sections' : `Sections, open: ${sections.label}`}
+        cardLabel="Sections" className="grid w-[21rem] gap-2" onCloseAutoFocus={keepFocusOnOpenCard}>
+        {sections.content(closeCard)}
+      </MapCard>}
       {layers && <MapCard open={openCard === 'layers'} onOpenChange={changeOpen('layers')}
         label="Layers" icon={<ListChecks size={11} aria-hidden="true" />} cardLabel="Layers" className="grid w-[11.5rem] gap-1"
         onCloseAutoFocus={keepFocusOnOpenCard}>

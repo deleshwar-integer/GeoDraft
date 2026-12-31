@@ -13,8 +13,8 @@ export function registerCheckpointController(app: FastifyInstance, { checkpoints
 
   app.get<{ Params: { id: string; checkpoint: string } }>('/api/drawings/:id/checkpoints/:checkpoint', { config: { access: { drawing: 'viewer' } } }, async (request, reply) => {
     const { id, checkpoint } = request.params;
-    const document = isUuid(checkpoint) ? await checkpoints.document(id, checkpoint) : null;
-    return document ? reply.send({ document }) : problem(reply, 404, 'This drawing has no such checkpoint.');
+    const found = isUuid(checkpoint) ? await checkpoints.document(id, checkpoint) : null;
+    return found ? reply.send(found) : problem(reply, 404, 'This drawing has no such checkpoint.');
   });
 
   app.post<DrawingRoute>('/api/drawings/:id/checkpoints', { config: { access: { drawing: 'editor' } } }, async (request, reply) => {

@@ -120,6 +120,7 @@ export interface CommandContext {
     openDrawings(): boolean;
     saveAs(): boolean;
     makeCheckpoint(): boolean;
+    showSections(): boolean;
     zoom(target: ZoomTarget): void;
     regenerate(): void;
     /** Open or close the list of layers. Returns whether it is open now. */

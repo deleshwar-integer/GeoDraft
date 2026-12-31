@@ -4,6 +4,7 @@ import { useBoundaryBounds, useLayers } from '../../../modules/layers';
 import { useMap, type BasemapId } from '../../../modules/map';
 import { saveView, useProjects } from '../../../modules/projects';
 import { useRun } from '../../../modules/run';
+import { useSections, WHOLE_DRAWING } from '../../../modules/sections';
 
 /** Long enough that panning and zooming are sent once they are over. */
 const SETTLE_MS = 1000;
@@ -12,7 +13,7 @@ const SAME_PLACE_PX = 2;
 
 /** Opens a drawing where this person left it, and remembers where they are now. */
 export function SavedView({ basemap, step }: { basemap: BasemapId; step: string }) {
-  const map = useMap(), { drawingId, runId, view } = useRun(), { available } = useProjects(), { runId: layersRunId, layers } = useLayers();
+  const map = useMap(), { drawingId, runId, view } = useRun(), { available } = useProjects(), { runId: layersRunId, layers } = useLayers(), { view: sections } = useSections();
   // Before the boundary is there, the map still shows the place from before.
   const placed = !!useBoundaryBounds() && layersRunId === runId;
   const [moves, setMoves] = useState(0);
@@ -46,10 +47,10 @@ export function SavedView({ basemap, step }: { basemap: BasemapId; step: string 
   useEffect(() => {
     if (!available || !drawingId || !placed || !map.getContainer().clientWidth) return;
     const { lng, lat } = map.getCenter();
-    const now: View = { center: [lng, lat], zoom: map.getZoom(), basemap, layers: layers.filter(layer => layer.enabled).map(layer => layer.entry.name), step };
+    const now: View = { center: [lng, lat], zoom: map.getZoom(), basemap, layers: layers.filter(layer => layer.enabled).map(layer => layer.entry.name), step, sections };
     const last = sent.current;
     const pixels = ({ center }: View) => map.project([center[1], center[0]], now.zoom);
-    if (last && last.zoom === now.zoom && last.basemap === basemap && last.step === step && String(last.layers) === String(now.layers)
+    if (last && last.zoom === now.zoom && last.basemap === basemap && last.step === step && String(last.layers) === String(now.layers) && JSON.stringify(last.sections ?? WHOLE_DRAWING) === JSON.stringify(sections)
       && pixels(last).distanceTo(pixels(now)) <= SAME_PLACE_PX) {
       unsent.current = null;
       return;
@@ -57,7 +58,7 @@ export function SavedView({ basemap, step }: { basemap: BasemapId; step: string 
     unsent.current = { id: drawingId, view: now };
     const timer = setTimeout(() => { sent.current = now; flush(); }, SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [available, drawingId, placed, map, moves, basemap, layers, step, flush]);
+  }, [available, drawingId, placed, map, moves, basemap, layers, step, sections, flush]);
 
   return null;
 }

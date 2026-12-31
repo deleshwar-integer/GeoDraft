@@ -22,7 +22,7 @@ export function testSession(lines: SourceLine[], overrides: Partial<SessionHost>
   const drawing = new Drawing(frame, lines), analyzed: string[][] = [], zooms: unknown[] = [];
   const show = (next: SourceLine[]) => { current = next; drawing.update(next); };
   const host: SessionHost = {
-    drawing: () => drawing, references: () => null, unit: () => 'foot', snapPoints: () => [], verifiedWidths: () => [], boundary: () => null,
+    drawing: () => drawing, references: () => null, unit: () => 'foot', snapPoints: () => [], verifiedWidths: () => [], boundary: () => null, section: () => null,
     // A drawing grid that is simply the work frame in feet, shifted by a round number.
     drawingFrame: () => ({
       crs: { id: 'TEST', name: 'Test grid' }, unit: 'foot', maxErrorM: 0,
@@ -43,7 +43,7 @@ export function testSession(lines: SourceLine[], overrides: Partial<SessionHost>
     },
     undo() { const step = past.pop(); if (!step) return null; future.push({ lines: current, label: step.label }); show(step.lines); return step.label; },
     redo() { const step = future.pop(); if (!step) return null; past.push({ lines: current, label: step.label }); show(step.lines); return step.label; },
-    save: () => true, openDrawings: () => true, saveAs: () => true, makeCheckpoint: () => true, zoom: target => { zooms.push(target); }, regenerate: () => {}, toggleLayers: () => true, analyze: ids => { analyzed.push([...ids]); }, ...overrides,
+    save: () => true, openDrawings: () => true, saveAs: () => true, makeCheckpoint: () => true, showSections: () => true, zoom: target => { zooms.push(target); }, regenerate: () => {}, toggleLayers: () => true, analyze: ids => { analyzed.push([...ids]); }, ...overrides,
   };
   const session = new DraftingSession(host, registry);
   const pixel = 0.05;

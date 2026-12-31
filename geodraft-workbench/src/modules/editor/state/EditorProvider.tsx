@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState, type Dispatch, type ReactNode } from 'react';
 import type { Checkpoint } from '../../../../shared/draft/checkpoint-api';
 import { revisionOf, type DraftDocument } from '../../../../shared/draft/draft-document';
+import type { Section } from '../../../../shared/sections/section-api';
 import { useAuth } from '../../auth';
 import { layerKey, useLayers } from '../../layers';
 import { useRun } from '../../run';
@@ -25,6 +26,8 @@ export interface CheckpointPreview {
   drawingId: string;
   checkpoint: Checkpoint;
   doc: DraftDocument;
+  /** Null when the checkpoint is from before there were sections. */
+  sections: Section[] | null;
 }
 const PreviewContext = createContext<{ preview: CheckpointPreview | null; show(preview: CheckpointPreview | null): void } | null>(null);
 

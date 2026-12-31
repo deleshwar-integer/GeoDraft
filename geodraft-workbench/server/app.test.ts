@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { Checkpoint } from '../shared/draft/checkpoint-api.ts';
+import type { Section, SectionChanges } from '../shared/sections/section-api.ts';
 import type { DraftDocument } from '../shared/draft/draft-document.ts';
 import type { DraftChange } from '../shared/draft/draft-transactions.ts';
 import type { AddressInfo } from 'node:net';
@@ -212,6 +213,10 @@ describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000
     expect((await projectsOf(owner))[0].drawings[0].openedAt).not.toBeNull();
     // Where one person was looking is nothing the others get.
     expect((await person.post(`${url}/open`)).json().view).toBeNull();
+    const sections = { current: '11111111-2222-3333-4444-555555555555', only: true, locked: false, shown: true };
+    await owner.post(`${url}/view`, { ...view, sections });
+    expect((await owner.post(`${url}/open`)).json().view).toEqual({ ...view, sections });
+    for (const wrong of [null, {}, { ...sections, current: 'x' }, { ...sections, only: 1 }]) expect((await owner.post(`${url}/view`, { ...view, sections: wrong })).statusCode).toBe(400);
     for (const wrong of [{}, { ...view, center: [0] }, { ...view, center: [0, 91] }, { ...view, zoom: '17' }, { ...view, layers: ['<b>'] }, { ...view, step: 1 }]) {
       expect((await owner.post(`${url}/view`, wrong)).statusCode).toBe(400);
     }
@@ -386,6 +391,112 @@ describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000
     await owner.post(`/api/drawings/${copy}/restore`, { checkpoint: own.id });
     expect((await documentOf(owner, copy)).document.lines[LINE].points[0]).toEqual([0, 1]);
     expect([await documentOf(owner), await checkpointsOf(owner)]).toMatchObject([{ revision: 1 }, [{ name: 'A' }]]);
+  });
+
+  const square = (west: number, south = 0): Section['area'] => [[[west, south], [west + 0.123456789012345, south], [west + 0.123456789012345, south + 1], [west, south + 1]]];
+  const part = (name: string, west = 0) => ({ name, area: square(west), color: '#2563eb' });
+  const sectionsOf = async (who: Browser, drawing = OLD_RUN) => (await who.get(`/api/drawings/${drawing}/sections`)).json() as Section[];
+  const changeSections = (who: Browser, changes: SectionChanges, drawing = OLD_RUN) => who.post(`/api/drawings/${drawing}/sections`, changes);
+  const summary = (sections: Section[]) => sections.map(({ number, name, status }) => [number, name, status]);
+
+  it('keeps sections exactly through a restart, and counts what is done', async () => {
+    const owner = await admin(), me = await personId(owner);
+    expect(await sectionsOf(owner)).toEqual([]);
+    const made = await changeSections(owner, { add: [part(' North '), part('South', 1), part('East', 2), part('West', 3)] });
+    expect(made.statusCode).toBe(200);
+    const [north, south] = made.json() as Section[];
+    expect(north).toEqual({ id: north.id, number: 1, name: 'North', area: square(0), color: '#2563eb', status: 'not-started', responsible: null, notes: '' });
+    await changeSections(owner, { change: [{ id: north.id, status: 'done', responsible: me, notes: 'Checked' }, { id: south.id, name: 'South-east', color: '#dc2626' }] });
+    const before = await sectionsOf(owner);
+    expect(before[0]).toMatchObject({ status: 'done', responsible: { id: me, name: 'Test Admin' }, notes: 'Checked', area: square(0) });
+    await app.close();
+    app = await start();
+    const back = await admin();
+    expect(await sectionsOf(back)).toEqual(before);
+    expect((await projectsOf(back))[0].drawings[0].sections).toEqual({ total: 4, done: 1 });
+    // A split: one part keeps the section, the other is new. A removed section does not come back.
+    const split = await changeSections(back, { change: [{ id: south.id, area: square(1, 5) }], add: [part('New', 9)], remove: [before[2].id] });
+    expect(summary(split.json())).toEqual([[1, 'North', 'done'], [2, 'South-east', 'not-started'], [4, 'West', 'not-started'], [5, 'New', 'not-started']]);
+    expect((await query("SELECT details FROM activity_log WHERE action = 'sections-changed' ORDER BY id")).map(row => row.details).at(-1))
+      .toEqual({ added: ['New'], removed: ['East'], changed: [{ section: 'South-east', area: true }] });
+    // The drawing itself has not changed.
+    expect((await documentOf(back)).revision).toBe(0);
+  });
+
+  it('makes all changes to sections or none, and refuses what makes no sense', async () => {
+    const owner = await admin(), stranger = await personId(await one());
+    const [{ id }] = (await changeSections(owner, { add: [part('A')] })).json() as Section[], gone = '11111111-2222-3333-4444-555555555555';
+    for (const changes of [{ add: [part('B')], remove: [gone] }, { change: [{ id, name: 'X' }, { id: gone, name: 'Y' }] }, { add: [part('B')], change: [{ id, responsible: stranger }] },
+      { add: Array.from({ length: 100 }, () => part('B')) }]) expect((await changeSections(owner, changes)).statusCode).toBe(409);
+    for (const wrong of [{}, { add: {} }, { add: [{ name: 'B' }] }, { add: [{ ...part('B'), area: [] }] }, { add: [{ ...part('B'), area: [[[0, 0], [1, 1]]] }] }, { add: [{ ...part('B'), area: [[[0, 0], [1, 1], [200, 0]]] }] },
+      { add: [{ ...part('B'), color: 'red' }] }, { add: [part('x'.repeat(81))] }, { change: [{ id }] }, { change: [{ id, status: 'finished' }] }, { change: [{ id: 'A', name: 'B' }] },
+      { change: [{ id, responsible: 'me' }] }, { change: [{ id, notes: 'x'.repeat(4001) }] }, { change: [{ id, name: 'B' }], remove: [id] }, { remove: ['A'] }]) {
+      expect([wrong, (await owner.post(`/api/drawings/${OLD_RUN}/sections`, wrong)).statusCode]).toEqual([wrong, 400]);
+    }
+    expect(summary(await sectionsOf(owner))).toEqual([[1, 'A', 'not-started']]);
+  });
+
+  it('lets viewers see sections and editors change them, also while someone else edits the lines', async () => {
+    const owner = await admin(), person = await one(), [{ id: project }] = await projectsOf(owner);
+    await owner.post(`/api/drawings/${OLD_RUN}/draft`, move(0, 0, 1));
+    const attempts = async () => [await person.get(`/api/drawings/${OLD_RUN}/sections`), await changeSections(person, { add: [part('A')] })].map(reply => reply.statusCode);
+    expect(await attempts()).toEqual([404, 404]);
+    await share(owner, project, person, 'reviewer');
+    expect(await attempts()).toEqual([200, 403]);
+    await share(owner, project, person, 'editor');
+    expect(await attempts()).toEqual([200, 200]);
+    // Someone who left the project stays named until another person is chosen.
+    const [{ id }] = await sectionsOf(owner), who = await personId(person);
+    expect((await changeSections(owner, { change: [{ id, responsible: who }] })).statusCode).toBe(200);
+    await share(owner, project, person, null);
+    expect((await sectionsOf(owner))[0].responsible?.id).toBe(who);
+    expect((await changeSections(owner, { change: [{ id, status: 'done' }] })).statusCode).toBe(200);
+  });
+
+  it('puts sections in checkpoints and brings them back', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    const checkpoint = async (name: string) => (await owner.post(`${url}/checkpoints`, { name })).json().id as string;
+    const restore = async (id: string | null) => (await owner.post(`${url}/restore`, { checkpoint: id })).json();
+    await owner.post(`${url}/draft`, move(0, 0, 1));
+    const old = await checkpoint('Old');
+    // As it was saved before there were sections.
+    await query('UPDATE checkpoints SET sections = NULL');
+    const [a, b] = (await changeSections(owner, { add: [part('A'), part('B', 1)] })).json() as Section[];
+    const divided = await checkpoint('Divided'), good = await sectionsOf(owner);
+    expect((await owner.get(`${url}/checkpoints/${divided}`)).json().sections).toEqual(good);
+
+    await changeSections(owner, { change: [{ id: a.id, name: 'Z', status: 'done' }], remove: [b.id], add: [part('C', 2)] });
+    const later = await sectionsOf(owner);
+    // Only the sections differ, so the lines get no new edit. What was there is kept all the same.
+    expect(await restore(divided)).toEqual({ revision: 1, changed: true });
+    expect(await sectionsOf(owner)).toEqual(good);
+    const [before] = await checkpointsOf(owner);
+    expect(before).toMatchObject({ kind: 'restore', revision: 1, sections: 2 });
+    await restore(before.id);
+    expect(await sectionsOf(owner)).toEqual(later);
+    expect(await restore(before.id)).toEqual({ revision: 1, changed: false });
+
+    // Neither an older checkpoint nor discarding all edits says anything about sections.
+    expect((await checkpointsOf(owner)).find(item => item.id === old)?.sections).toBeNull();
+    await owner.post(`${url}/draft`, move(1, 1, 2));
+    await restore(old);
+    await restore(null);
+    expect((await documentOf(owner)).document.lines[LINE].points[0]).toEqual([0, 0]);
+    expect(await sectionsOf(owner)).toEqual(later);
+  });
+
+  it('copies sections with a drawing, and its checkpoints fit them', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    await owner.post(`${url}/draft`, move(0, 0, 1));
+    const [{ id }] = (await changeSections(owner, { add: [part('A')] })).json() as Section[];
+    await owner.post(`${url}/checkpoints`, { name: 'Start' });
+    const copy = (await owner.post(`${url}/copy`, { name: 'B' })).json().id as string;
+    const good = await sectionsOf(owner);
+    expect(await sectionsOf(owner, copy)).toEqual(good);
+    await changeSections(owner, { change: [{ id, status: 'done' }] }, copy);
+    expect(await sectionsOf(owner)).toEqual(good);
+    await owner.post(`/api/drawings/${copy}/restore`, { checkpoint: (await checkpointsOf(owner, copy))[0].id });
+    expect(await sectionsOf(owner, copy)).toEqual(good);
   });
 
   it('puts a new run in the chosen project, or in a personal one', async () => {

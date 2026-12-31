@@ -3,7 +3,7 @@ import type { DrawingSummary, ProjectSummary } from '../../../../shared/projects
 import { findProjects, recentDrawings } from './find-projects';
 
 const drawing = (id: string, name: string, extra: Partial<DrawingSummary> = {}): DrawingSummary =>
-  ({ id, name, ready: true, edits: 0, updatedAt: '2026-01-01T00:00:00.000Z', archived: false, openedAt: null, checkpoint: null, ...extra });
+  ({ id, name, ready: true, edits: 0, updatedAt: '2026-01-01T00:00:00.000Z', archived: false, openedAt: null, checkpoint: null, sections: { total: 0, done: 0 }, ...extra });
 const project = (name: string, drawings: DrawingSummary[], extra: Partial<ProjectSummary> = {}): ProjectSummary =>
   ({ id: name, name, number: '', client: '', location: '', description: '', access: 'owner', member: true, visibility: 'private', personal: false, owners: ['Ana'], archived: false, drawings, ...extra });
 

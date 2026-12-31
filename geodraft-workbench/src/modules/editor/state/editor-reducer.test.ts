@@ -281,3 +281,29 @@ describe('editor reducer', () => {
     expect(later.dirty).toBe(true);
   });
 });
+
+describe('edits limited to an area', () => {
+  // The first line has a vertex at each of 0, 1 and 2. The area holds the first two.
+  const limited = () => run([{ type: 'set-edit-area', editArea: { name: 'West', area: [[[-1, -1], [1.5, -1], [1.5, 1], [-1, 1]]] } }], loaded());
+  const translate = (state: EditorState, index: number, dLat: number): EditorAction => ({ type: 'translate', vertices: { [firstId(state)]: [index] }, dLng: 0, dLat });
+
+  it('lets the part of a crossing line inside move, and refuses the rest with a count', () => {
+    const state = limited(), inside = run([translate(state, 1, 0.5)], state);
+    expect([inside.doc.lines[firstId(state)].points[1], inside.refused]).toEqual([[1, 0.5], 0]);
+    for (const action of [translate(state, 2, 0.5), translate(state, 1, 5), { type: 'select-line', id: firstId(state), additive: false } as const]) {
+      const next = run([action, { type: 'delete-selection' }], state);
+      expect([next.doc, next.pending, next.refused > 0]).toEqual([state.doc, [], true]);
+    }
+  });
+  it('lets a crossing line be cut inside', () => {
+    const id = firstId(limited()), cut = run([{ type: 'split-line', lineId: id, segment: 0 }], limited());
+    expect([cut.refused, cut.pending.length]).toEqual([0, 1]);
+  });
+  it('always allows undo and redo, and stays while the drawing is opened again', () => {
+    const edited = run([translate(loaded(), 2, 0.5)], loaded()), state = run([{ type: 'set-edit-area', editArea: limited().editArea }, { type: 'undo' }], edited);
+    expect([state.doc.lines[firstId(state)].points[2], state.refused]).toEqual([[2, 0], 0]);
+    expect(run([{ type: 'begin', drawingId: 'r1', draft: null }], state).editArea).toBe(state.editArea);
+    const free = run([{ type: 'set-edit-area', editArea: null }], limited());
+    expect(run([translate(free, 2, 0.5)], free).pending).toHaveLength(1);
+  });
+});
