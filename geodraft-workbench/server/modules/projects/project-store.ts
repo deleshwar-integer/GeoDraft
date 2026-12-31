@@ -100,12 +100,14 @@ export class ProjectStore {
     await this.database.use(client => client.query("UPDATE runs SET status = $2 WHERE id = $1 AND status = 'running'", [runId, status]));
   }
 
-  async recordExport(user: CurrentUser, runId: string, format: unknown, drawingId: unknown) {
-    await this.database.use(async client => {
+  /** Returns the drawing that was exported. */
+  async recordExport(user: CurrentUser, runId: string, format: unknown, drawingId: unknown): Promise<string | undefined> {
+    return this.database.use(async client => {
       // A run can have several drawings. The browser says which one it was, and the first one counts when that is not one of them.
       const { rows } = await client.query<{ id: string; project_id: string }>(
         'SELECT id, project_id FROM drawings WHERE run_id = $1 AND id IN ($1, $2) ORDER BY id = $1 LIMIT 1', [runId, typeof drawingId === 'string' ? drawingId : runId]);
       await record(client, { userId: user.id, action: 'exported', projectId: rows[0]?.project_id, drawingId: rows[0]?.id, details: { format: format === 'dxf' ? 'dxf' : 'zip' } });
+      return rows[0]?.id;
     });
   }
 
@@ -121,18 +123,21 @@ export class ProjectStore {
         FROM projects LEFT JOIN project_members AS mine ON mine.project_id = projects.id AND mine.user_id = $1
         WHERE mine.access IS NOT NULL OR projects.visibility = 'team' OR $2
         ORDER BY projects.updated_at DESC`, [user.id, user.role === 'admin']);
-      const drawings = await client.query<{ project_id: string; id: string; name: string; ready: boolean; edits: number; updated_at: Date; archived: boolean; opened_at: Date | null }>(`
+      const drawings = await client.query<{ project_id: string; id: string; name: string; ready: boolean; edits: number; updated_at: Date; archived: boolean; opened_at: Date | null; checkpoint: string | null; checkpoint_at: Date | null }>(`
         SELECT drawings.project_id, drawings.id, drawings.name, runs.status = 'success' AS ready, drawings.updated_at,
           drawings.archived_at IS NOT NULL AS archived, workspace_states.opened_at,
+          latest.name AS checkpoint, latest.created_at AS checkpoint_at,
           (SELECT count(*)::int FROM drawing_edits WHERE drawing_id = drawings.id) AS edits
         FROM drawings JOIN runs ON runs.id = drawings.run_id
+          LEFT JOIN LATERAL (SELECT name, created_at FROM checkpoints WHERE drawing_id = drawings.id ORDER BY revision DESC, created_at DESC LIMIT 1) AS latest ON true
           LEFT JOIN workspace_states ON workspace_states.drawing_id = drawings.id AND workspace_states.user_id = $2
         WHERE drawings.project_id = ANY($1) AND runs.status <> 'failure' ORDER BY drawings.updated_at DESC`, [projects.rows.map(project => project.id), user.id]);
       return projects.rows.map(project => ({
         ...project,
         access: user.role === 'admin' ? 'owner' : project.access ?? 'viewer',
-        drawings: drawings.rows.filter(drawing => drawing.project_id === project.id).map(({ id, name, ready, edits, updated_at, archived, opened_at }): DrawingSummary =>
-          ({ id, name, ready, edits, archived, updatedAt: updated_at.toISOString(), openedAt: opened_at?.toISOString() ?? null })),
+        drawings: drawings.rows.filter(drawing => drawing.project_id === project.id).map(({ id, name, ready, edits, updated_at, archived, opened_at, checkpoint, checkpoint_at }): DrawingSummary =>
+          ({ id, name, ready, edits, archived, updatedAt: updated_at.toISOString(), openedAt: opened_at?.toISOString() ?? null,
+            checkpoint: checkpoint !== null && checkpoint_at ? { name: checkpoint, createdAt: checkpoint_at.toISOString() } : null })),
       }));
     });
   }

@@ -14,6 +14,8 @@ import { registerAuthController, registerNoLogin } from './modules/auth/auth-con
 import { MicrosoftLogin } from './modules/auth/microsoft-login.ts';
 import { registerPeopleController } from './modules/auth/people-controller.ts';
 import { addTestUsers, firstAdmin, PeopleStore } from './modules/auth/people-store.ts';
+import { registerCheckpointController } from './modules/drafts/checkpoint-controller.ts';
+import { CheckpointStore } from './modules/drafts/checkpoint-store.ts';
 import { registerEditingController } from './modules/drafts/editing-controller.ts';
 import { EditingStore } from './modules/drafts/editing-store.ts';
 import { registerDrawingController } from './modules/projects/drawing-controller.ts';
@@ -55,7 +57,7 @@ export async function createApp(config: ServerConfig) {
 
   const engine = new EngineClient(config.engineUrl);
   const artifacts = new FileRunArtifacts(config.runsDirectory);
-  let records: ProjectStore | undefined;
+  let records: ProjectStore | undefined, checkpoints: CheckpointStore | undefined;
   if (config.draftStorage === 'files') {
     registerNoLogin(app);
     registerDraftController(app, { drafts: new FileDraftStore(config.draftsDirectory, artifacts) });
@@ -81,10 +83,12 @@ export async function createApp(config: ServerConfig) {
     const drafts = new PostgresDraftStore(database, artifacts, notCopied);
     registerDrawingController(app, { drawings: new DrawingStore(database), drafts });
     registerDraftController(app, { drafts });
+    checkpoints = new CheckpointStore(database, drafts);
+    registerCheckpointController(app, { checkpoints });
     // Do not wait, so that the server can start before the database.
     database.ready().catch(error => app.log.error({ err: error }, 'The database is not ready. It is tried again with the next request.'));
   }
-  registerRunController(app, { engine: new HttpRunEngine(engine), artifacts, records });
+  registerRunController(app, { engine: new HttpRunEngine(engine), artifacts, records, checkpoints });
   const tools = new SqliteToolAccess(config.settingsFile);
   app.addHook('onClose', async () => tools.close());
   registerToolAccessController(app, { tools });

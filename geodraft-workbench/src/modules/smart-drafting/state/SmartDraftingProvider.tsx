@@ -89,7 +89,7 @@ function useValue() {
 
 export const useSmartDrafting = (): SmartDraftingValue => useValue();
 
-/** Let the OPEN and SAVEAS commands reach the page. */
+/** Let the OPEN, SAVEAS and CHECKPOINT commands reach the page. */
 export function useFileCommands(actions: FileActions | null) {
   const { workspace } = useValue();
   useEffect(() => { workspace.files = actions; }, [workspace, actions]);

@@ -37,11 +37,12 @@ src/
     viewport-clip/  Worker that clips mapped roads to the visible area (Rust/WASM or TypeScript)
     editor/       Editable road lines: pure document model, reducer, undo/redo, snapping index, map tools, handles, draft saving
     smart-drafting/  Drafting step: typed commands, snaps, geometry checks and suggested corrections (docs/smart-drafting)
+    checkpoints/  Named versions of a drawing: the list, making, looking at and restoring one
     export/       Manual-draft export to the engine
     admin/        Admin step: settings for everyone, one tab for each kind (drafting tools on or off, people)
 ```
 
-Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `smart-drafting` ← `export` and `admin` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
+Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `checkpoints` and `smart-drafting` ← `export` and `admin` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
 
 Inside the editor, `map/` holds what every drag shares: `trackDrag` (one preview per frame, then a drop or a cancel), `DragPreview` (the canvas the moving lines are drawn on) and the stacking order of the editor's map layers. `lib/line-index.ts` finds the lines near a point and `lib/editing-scope.ts` picks the lines one drag can change. Use these for a new tool instead of searching or redrawing the whole drawing.
 
@@ -153,10 +154,10 @@ Without a database (`GEODRAFT_DRAFT_STORAGE=files`) there is no login, and the s
 **Projects** shows the drawings you opened last, then every project with its drawings. The search looks at the name, number, client, location, description and owners of a project, and at the name of a drawing and the beginning of its ID. All its words must match.
 
 - **Reopening.** A drawing opens on the step, map position, map style and layers where you left it. Each person has their own, viewers too. A drawing you never opened starts on Edit, zoomed to its boundary.
-- **Save as copy** makes a second drawing in the same project, with every edit up to now. The two then change separately. Both use the files of the same run, so they share its report and its Smart Drafting references.
+- **Save as copy** makes a second drawing in the same project, with every edit and checkpoint up to now. The two then change separately. Both use the files of the same run, so they share its report and its Smart Drafting references.
 - **Archive** hides a project or a drawing and deletes nothing. **Show archived** lists them with **Restore**. An archived project takes no new extractions. "My drawings" cannot be archived.
 
-The header shows `Project / Drawing` and whether the edits are saved: *Saved*, *Saving*, *Not saved yet*, or what is wrong. Click it to save now.
+The header shows `Project / Drawing` and whether the edits are saved: *Saved*, *Saving*, *Not saved yet*, or what is wrong. Click it to save now. Next to it is how many edits there are since the last [checkpoint](#checkpoints).
 
 | Key | Does |
 | --- | --- |
@@ -171,6 +172,26 @@ The header shows `Project / Drawing` and whether the edits are saved: *Saved*, *
 | `POST /api/drawings/:id` | Renames: `{ "name": "…" }` |
 | `POST /api/drawings/:id/copy` | Copies: `{ "name": "…" }`, returns the new `id` |
 | `POST /api/drawings/:id/archive`, `POST /api/projects/:id/archive` | `{ "archived": true }` or `false` |
+
+### Checkpoints
+
+A checkpoint is a version of the drawing to come back to. Click the button next to the saved state in the header to make one with a name and a comment, and to see the list. The command `CHECKPOINT` makes one too.
+
+GeoDraft makes one itself before a restore, before all edits are discarded, and when you export to CAD. It skips that when a checkpoint already holds the same version, or when nothing was edited yet. An Edited GeoJSON download makes none.
+
+- **Preview** shows a checkpoint on the map, read-only. The drawing itself does not change, and nothing can be exported meanwhile.
+- **Restore** makes the drawing what it was. It is saved as a new edit on top, after a checkpoint of the present drawing, so later work can be restored as well. Undo does not go past a restore.
+- Viewers can look at checkpoints. Editors can make them. Only the person who is editing the drawing can restore one.
+- Undo and redo count as edits in "12 edits since checkpoint".
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/drawings/:id/checkpoints` | The list, newest first |
+| `GET /api/drawings/:id/checkpoints/:checkpoint` | The whole drawing at that checkpoint |
+| `POST /api/drawings/:id/checkpoints` | Makes one: `{ "name": "…", "comment": "…" }` |
+| `POST /api/drawings/:id/restore` | Restores: `{ "checkpoint": "<id>" }`, or `null` for what the engine extracted. Answers 423 while someone else is editing |
+
+A checkpoint stores the whole drawing, so it does not depend on the edits before it. Restoring, with its checkpoint, happens completely or not at all (`server/modules/drafts/checkpoint-store.ts`). Without a database there are no checkpoints, and discarding all edits cannot be undone.
 
 ### Saved drafts
 
@@ -213,9 +234,9 @@ Why editing and saving work this way, with measurements and known limits: [docs/
 
 ### Admin settings
 
-The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save, save as copy, open and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
+The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save, save as copy, checkpoint, open and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
 
-By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo, save, save as copy and open are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
+By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo, save, save as copy, checkpoint and open are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
 
 The road editing tools are the Edit step's own (`RoadEditingTools` and `EditorLayer`), shown on the Drafting step as well. Admin lists them under **Draw**, and their switches apply to Drafting only. There are no other commands for drawing lines. On the Drafting step they have the map's clicks and keys until a command starts, and get them back when it ends (`useRoadToolsActive`).
 

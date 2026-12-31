@@ -43,7 +43,7 @@ export function testSession(lines: SourceLine[], overrides: Partial<SessionHost>
     },
     undo() { const step = past.pop(); if (!step) return null; future.push({ lines: current, label: step.label }); show(step.lines); return step.label; },
     redo() { const step = future.pop(); if (!step) return null; past.push({ lines: current, label: step.label }); show(step.lines); return step.label; },
-    save: () => true, openDrawings: () => true, saveAs: () => true, zoom: target => { zooms.push(target); }, regenerate: () => {}, toggleLayers: () => true, analyze: ids => { analyzed.push([...ids]); }, ...overrides,
+    save: () => true, openDrawings: () => true, saveAs: () => true, makeCheckpoint: () => true, zoom: target => { zooms.push(target); }, regenerate: () => {}, toggleLayers: () => true, analyze: ids => { analyzed.push([...ids]); }, ...overrides,
   };
   const session = new DraftingSession(host, registry);
   const pixel = 0.05;

@@ -1,5 +1,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import type { Checkpoint } from '../shared/draft/checkpoint-api.ts';
+import type { DraftDocument } from '../shared/draft/draft-document.ts';
+import type { DraftChange } from '../shared/draft/draft-transactions.ts';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -275,6 +278,114 @@ describe.skipIf(!testServerUrl)('people, projects and access', { timeout: 20_000
     const owner = await admin(), { id } = (await owner.post(`/api/drawings/${OLD_RUN}/copy`, { name: 'B' })).json();
     for (const drawing of [`?drawing=${id}`, '', `?drawing=${UNKNOWN}`]) await owner.post(`/api/runs/${OLD_RUN}/manual-draft${drawing}`, { format: 'dxf' });
     expect((await query("SELECT drawing_id FROM activity_log WHERE action = 'exported' ORDER BY id")).map(row => row.drawing_id)).toEqual([id, OLD_RUN, OLD_RUN]);
+  });
+
+  /** What an engineer sees of a drawing. Versions and vertex names count up, also when a drawing goes back. */
+  const content = ({ lines, order, layers, drafting = {} }: DraftDocument) =>
+    ({ order, layers, drafting, lines: order.map(id => { const { version: _version, vertexIds: _names, ...line } = lines[id]; return line; }) });
+  const send = (who: Browser, baseRevision: number, changes: DraftChange[], drawing = OLD_RUN) => who.post(`/api/drawings/${drawing}/draft`,
+    { transactions: [{ operationId: `t:${baseRevision}`, operation: 'edit', baseRevision, changes }] });
+  const documentOf = async (who: Browser, drawing = OLD_RUN) => (await who.get(`/api/drawings/${drawing}/draft`)).json() as { revision: number; reverted: boolean; document: DraftDocument };
+  const checkpointsOf = async (who: Browser, drawing = OLD_RUN) => (await who.get(`/api/drawings/${drawing}/checkpoints`)).json() as Checkpoint[];
+
+  it('restores a checkpoint exactly, and what came after it can be restored too', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    const drawn = { id: 'l1', layer: 'observed_road_edges' as const, points: [[0.1, 0.1], [0.2, 0.2]] as [number, number][], properties: { note: 'a' }, manual: true };
+    const outline = { id: 'boundary:1', layer: 'boundary' as const, points: [[0, 0], [1, 0], [1, 1], [0, 0]] as [number, number][], properties: {} };
+    await owner.post(`${url}/draft`, move(0, 0, 0.123456789012345));
+    expect((await send(owner, 1, [{ type: 'ADD_FEATURE', feature: drawn, afterFeatureId: null }, { type: 'SET_OBJECT', objectId: outline.id, before: null, after: outline }])).statusCode).toBe(200);
+    const good = content((await documentOf(owner)).document);
+    const made = await owner.post(`${url}/checkpoints`, { name: ' Before review ', comment: 'All corners done' });
+    expect(made.statusCode).toBe(201);
+
+    // Every kind of edit after it: a line removed, one reshaped with another number of points, another property, an object gone.
+    expect((await send(owner, 2, [{ type: 'REMOVE_FEATURE', feature: drawn, afterFeatureId: null }, { type: 'SET_OBJECT', objectId: outline.id, before: outline, after: null }])).statusCode).toBe(200);
+    expect((await send(owner, 3, [
+      { type: 'REPLACE_VERTICES', featureId: LINE, afterVertexId: 'v0', removed: [], inserted: [{ id: 'r4-0', point: [0.5, 0.5] }] },
+      { type: 'SET_PROPERTIES', featureId: LINE, before: {}, after: { road_id: 'x' } }])).statusCode).toBe(200);
+    const later = content((await documentOf(owner)).document);
+    expect(later).not.toEqual(good);
+
+    expect((await owner.post(`${url}/restore`, { checkpoint: made.json().id })).json()).toEqual({ revision: 5, changed: true });
+    expect(content((await documentOf(owner)).document)).toEqual(good);
+    const list = await checkpointsOf(owner);
+    expect(list.map(({ name, kind, revision, author }) => [name, kind, revision, author])).toEqual([
+      ['Before restoring “Before review”', 'restore', 4, 'Test Admin'], ['Before review', 'manual', 2, 'Test Admin']]);
+    expect(list[1].comment).toBe('All corners done');
+    expect(content((await owner.get(`${url}/checkpoints/${list[1].id}`)).json().document)).toEqual(good);
+    expect((await projectsOf(owner))[0].drawings[0].checkpoint).toMatchObject({ name: 'Before restoring “Before review”' });
+
+    expect((await owner.post(`${url}/restore`, { checkpoint: list[0].id })).json().changed).toBe(true);
+    expect(content((await documentOf(owner)).document)).toEqual(later);
+    // Restoring what is already there does nothing. Editing goes on, also after the server has started again.
+    expect((await owner.post(`${url}/restore`, { checkpoint: list[0].id })).json()).toEqual({ revision: 6, changed: false });
+    await app.close();
+    app = await start();
+    const back = await admin();
+    expect(content((await documentOf(back)).document)).toEqual(later);
+    expect((await send(back, 6, [{ type: 'SET_PROPERTIES', featureId: LINE, before: { road_id: 'x' }, after: { road_id: 'y' } }])).statusCode).toBe(200);
+  });
+
+  it('keeps a checkpoint before all edits are discarded', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    expect((await owner.post(`${url}/restore`, { checkpoint: null })).json()).toEqual({ revision: 0, changed: false });
+    expect(await checkpointsOf(owner)).toEqual([]);
+    await owner.post(`${url}/draft`, move(0, 0, 3));
+    expect((await owner.post(`${url}/restore`, { checkpoint: null })).json()).toEqual({ revision: 2, changed: true });
+    const discarded = await documentOf(owner);
+    expect([discarded.reverted, discarded.document.lines[LINE].points[0]]).toEqual([true, [0, 0]]);
+    const [kept] = await checkpointsOf(owner);
+    expect(kept).toMatchObject({ kind: 'discard', revision: 1 });
+    await owner.post(`${url}/restore`, { checkpoint: kept.id });
+    expect((await documentOf(owner)).document.lines[LINE].points[0]).toEqual([0, 3]);
+  });
+
+  it('keeps what was exported, once for each version', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    const exportAt = (revision: number | string, format = 'dxf') => owner.post(`/api/runs/${OLD_RUN}/manual-draft?drawing=${OLD_RUN}&revision=${revision}`, { format });
+    // Nothing was edited yet, and revision 9 is not saved.
+    for (const revision of [0, 9, 'x']) expect((await exportAt(revision)).statusCode).toBe(200);
+    await owner.post(`${url}/draft`, move(0, 0, 1));
+    await owner.post(`${url}/draft`, move(1, 1, 2));
+    // Saved while the engine was still writing the file, so the export is the version before.
+    for (const revision of [1, 1, 2]) await exportAt(revision, revision === 2 ? 'zip' : 'dxf');
+    const list = await checkpointsOf(owner);
+    expect(list.map(({ name, revision }) => [name, revision])).toEqual([['Exported as CAD package', 2], ['Exported as DXF', 1]]);
+    expect((await owner.get(`${url}/checkpoints/${list[1].id}`)).json().document.lines[LINE].points[0]).toEqual([0, 1]);
+  });
+
+  it('lets viewers look at checkpoints, and only the one who is editing restore', async () => {
+    const owner = await admin(), person = await one(), [{ id: project }] = await projectsOf(owner), url = `/api/drawings/${OLD_RUN}`;
+    await owner.post(`${url}/draft`, move(0, 0, 1));
+    const { id: checkpoint } = (await owner.post(`${url}/checkpoints`, { name: 'A' })).json();
+    const attempts = async () => [await person.get(`${url}/checkpoints`), await person.get(`${url}/checkpoints/${checkpoint}`),
+      await person.post(`${url}/checkpoints`, { name: 'B' }), await person.post(`${url}/restore`, { checkpoint })].map(reply => reply.statusCode);
+    expect(await attempts()).toEqual([404, 404, 404, 404]);
+    await share(owner, project, person, 'reviewer');
+    expect(await attempts()).toEqual([200, 200, 403, 403]);
+    await share(owner, project, person, 'editor');
+    // The owner saved last and still has the drawing.
+    expect(await attempts()).toEqual([200, 200, 201, 423]);
+    await owner.post(`${url}/editing/release`);
+    expect(await attempts()).toEqual([200, 200, 201, 200]);
+    for (const wrong of [{}, { name: ' ' }, { name: 'x'.repeat(121) }, { name: 'A', comment: 5 }]) expect((await owner.post(`${url}/checkpoints`, wrong)).statusCode).toBe(400);
+    for (const wrong of [{}, { checkpoint: 'A' }]) expect((await owner.post(`${url}/restore`, wrong)).statusCode).toBe(400);
+  });
+
+  it('gives a copy the checkpoints, and no drawing those of another', async () => {
+    const owner = await admin(), url = `/api/drawings/${OLD_RUN}`;
+    await owner.post(`${url}/draft`, move(0, 0, 1));
+    const { id: first } = (await owner.post(`${url}/checkpoints`, { name: 'A' })).json();
+    const { id: copy } = (await owner.post(`${url}/copy`, { name: 'Option B' })).json();
+    const [own] = await checkpointsOf(owner, copy);
+    expect(own).toMatchObject({ name: 'A', revision: 1 });
+    expect(own.id).not.toBe(first);
+    expect((await owner.get(`/api/drawings/${copy}/checkpoints/${first}`)).statusCode).toBe(404);
+    expect((await owner.post(`/api/drawings/${copy}/restore`, { checkpoint: first })).statusCode).toBe(404);
+    await owner.post(`/api/drawings/${copy}/draft`, move(1, 1, 7, 'copy'));
+    await owner.post(`/api/drawings/${copy}/restore`, { checkpoint: own.id });
+    expect((await documentOf(owner, copy)).document.lines[LINE].points[0]).toEqual([0, 1]);
+    expect([await documentOf(owner), await checkpointsOf(owner)]).toMatchObject([{ revision: 1 }, [{ name: 'A' }]]);
   });
 
   it('puts a new run in the chosen project, or in a personal one', async () => {

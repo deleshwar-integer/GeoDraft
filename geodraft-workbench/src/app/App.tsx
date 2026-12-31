@@ -5,7 +5,8 @@ import { includesAccess } from '../../shared/projects/project-api';
 import { AdminPage } from '../modules/admin';
 import { useAuth } from '../modules/auth';
 import { useBoundary } from '../modules/boundary';
-import { EditingBanner, useEditor, useSaving } from '../modules/editor';
+import { CheckpointDialogs, PreviewBanner, useCheckpoints } from '../modules/checkpoints';
+import { EditingBanner, useEditor, usePreview, useSavedFirst, useSaving } from '../modules/editor';
 import { isBasemap, type BasemapId } from '../modules/map';
 import { CopyDrawingDialog, ProjectsPage, useDrawing, useProjects } from '../modules/projects';
 import { ReportPage } from '../modules/report';
@@ -63,17 +64,17 @@ export function App() {
 
   useEffect(() => { if (view && isBasemap(view.basemap)) setBasemap(view.basemap); }, [view]);
 
-  const opened = useDrawing(drawingId), { status, problem, saveNow } = useSaving(), [copying, setCopying] = useState(false);
-  const mayCopy = !!opened && includesAccess(opened.project.access, 'editor');
+  const opened = useDrawing(drawingId), { status, saveNow } = useSaving(), { preview } = usePreview(), { mayMake, openDialog } = useCheckpoints(), [copying, setCopying] = useState(false);
+  // A copy is made of the drawing, so not while the screen shows an earlier version of it.
+  const mayCopy = !!opened && !preview && includesAccess(opened.project.access, 'editor');
   const files = useMemo(() => available ? {
     open: () => { setStep('projects'); return true; },
     saveAs: () => { if (mayCopy) setCopying(true); return mayCopy; },
-  } : null, [available, mayCopy, setStep]);
+    checkpoint: () => { if (mayMake) openDialog({ kind: 'make' }); return mayMake; },
+  } : null, [available, mayCopy, mayMake, openDialog, setStep]);
   useFileCommands(files);
   // A copy starts from what the server has.
-  useEffect(() => { if (copying && status === 'unsaved') saveNow(); }, [copying, status, saveNow]);
-  const waiting = status === 'saved' ? null : status === 'conflict' ? 'First choose on the Edit step which version of this drawing to keep.'
-    : problem ? `Your latest edits are not saved yet. ${problem}` : 'Saving your latest edits…';
+  const waiting = useSavedFirst(copying);
   useFileShortcuts({ save: status === 'unsaved' ? saveNow : null, files });
 
   // Esc leaves the full map, but only after the editor has nothing left to cancel.
@@ -92,8 +93,10 @@ export function App() {
       <SidebarNav<WorkflowStep> items={nav} active={step} onSelect={setStep} />
       {/* max-sm:pl-12 -- below 640px the sidebar is fixed, so the page reserves the 48px rail itself. */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface-50 max-sm:pl-12">
-        <TopHeaderBar {...HEADINGS[step]} onSaveAs={mayCopy ? () => setCopying(true) : null} />
-        {(step === 'edit' || step === 'draft') && <EditingBanner />}
+        <TopHeaderBar {...HEADINGS[step]} onSaveAs={mayCopy ? () => setCopying(true) : null}
+          onLook={() => { if (step === 'projects' || step === 'report' || step === 'admin' || step === 'extract') resume(); }} />
+        <PreviewBanner />
+        {!preview && (step === 'edit' || step === 'draft') && <EditingBanner />}
         {step === 'projects' && <ProjectsPage openId={drawingId} busy={busy} problem={phase === 'failed' ? message.text : null} onExtract={() => setStep('extract')}
           onOpen={id => id === drawingId ? resume() : void openSavedRun(id)} />}
         {step === 'report' && <ReportPage />}
@@ -115,6 +118,7 @@ export function App() {
       </main>
     </div>
     <AppFooter />
+    <CheckpointDialogs />
     {copying && opened && <CopyDrawingDialog drawing={opened.drawing} waiting={waiting} onCopied={id => void openSavedRun(id)} onClose={() => setCopying(false)} />}
   </div>;
 }

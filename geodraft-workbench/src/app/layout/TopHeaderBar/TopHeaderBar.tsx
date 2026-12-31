@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CopyPlus, Pencil, Share2 } from 'lucide-react';
 import { includesAccess } from '../../../../shared/projects/project-api';
 import { Button, Spinner, Tooltip } from '../../../shared/ui';
+import { CheckpointsMenu } from '../../../modules/checkpoints';
 import { SaveStatus } from '../../../modules/editor';
 import { RenameDrawingDialog, ShareDialog, useDrawing } from '../../../modules/projects';
 import { useRun } from '../../../modules/run';
@@ -11,10 +12,12 @@ interface TopHeaderBarProps {
   description: string;
   /** Null when the person may not copy the open drawing. */
   onSaveAs: (() => void) | null;
+  /** Bring up the map, to look at a checkpoint. */
+  onLook(): void;
 }
 
 /** The portal's sticky page header: the current step on the left, the open drawing on the right. */
-export function TopHeaderBar({ title, description, onSaveAs }: TopHeaderBarProps) {
+export function TopHeaderBar({ title, description, onSaveAs, onLook }: TopHeaderBarProps) {
   const { drawingId, runId, busy, phase } = useRun(), opened = useDrawing(drawingId), [dialog, setDialog] = useState<'share' | 'rename' | null>(null);
   const close = () => setDialog(null);
   return <header className="sticky top-0 z-40 flex h-[var(--app-header-h)] shrink-0 items-center gap-2 border-b border-surface-200 bg-surface-0 px-4">
@@ -28,6 +31,7 @@ export function TopHeaderBar({ title, description, onSaveAs }: TopHeaderBarProps
         <Button size="xs" variant="ghost" aria-label="Rename drawing" onClick={() => setDialog('rename')}><Pencil size={12} aria-hidden="true" /></Button>
       </Tooltip>}
       {drawingId && <SaveStatus />}
+      <CheckpointsMenu onLook={onLook} />
       {onSaveAs && <Tooltip content="Save as copy (Ctrl+Shift+S)" side="bottom" size="sm">
         <Button size="xs" variant="ghost" aria-label="Save as copy" onClick={onSaveAs}><CopyPlus size={13} aria-hidden="true" /></Button>
       </Tooltip>}

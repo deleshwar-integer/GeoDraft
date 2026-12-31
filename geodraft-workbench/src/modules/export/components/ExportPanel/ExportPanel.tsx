@@ -5,7 +5,7 @@ import { useDraftExport } from '../../hooks/useDraftExport';
 /** Sidebar content for the Export tab. */
 export function ExportPanel() {
   const { downloads } = useRun();
-  const { ready, exporting, message, notes, dirty, allLayers, setAllLayers, exportCad, exportGeoJson } = useDraftExport();
+  const { ready, exporting, message, notes, dirty, previewing, allLayers, setAllLayers, exportCad, exportGeoJson } = useDraftExport();
 
   return <div className="grid gap-4">
     <section className="grid gap-3">
@@ -16,6 +16,7 @@ export function ExportPanel() {
         else are left out.
       </p>
       <CheckboxField checked={allLayers} onCheckedChange={setAllLayers} disabled={exporting}>Include all other layers</CheckboxField>
+      {previewing && <Notice>You are looking at a checkpoint. Go back to the drawing to export it, or restore the checkpoint first.</Notice>}
       {notes.map(note => <Notice key={note} tone="warn">{note}</Notice>)}
       <Hint content="DXF, georeference report and AutoCAD setup notes in one package." className="flex">
         <Button disabled={!ready || exporting} onClick={() => void exportCad('zip')}>
