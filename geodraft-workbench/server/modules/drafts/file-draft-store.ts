@@ -1,29 +1,14 @@
 import { mkdir, open, readFile, stat, truncate } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { json } from 'node:stream/consumers';
-import type { FeatureCollection } from 'geojson';
-import { EDITABLE_LAYERS, linesFromCollection, revisionOf, type DraftDocument } from '../../../shared/draft/draft-document.ts';
+import { revisionOf, type DraftDocument } from '../../../shared/draft/draft-document.ts';
 import { applyTransactions, DraftConflict, type DraftTransaction } from '../../../shared/draft/draft-transactions.ts';
 import type { RunArtifactStore } from '../runs/run-contracts.ts';
 import type { DraftStore } from './draft-contracts.ts';
+import { completeLines, journalPath, parseJournal, type Journal, type JournalEntry } from './draft-journal.ts';
+import { extractedLines } from './extracted-lines.ts';
 import { checkEditedLines } from './transaction-input.ts';
 
 /** Drafts kept in memory, so that saving an edit does not read the whole journal again. */
 const OPEN_DRAFTS = 4;
-
-interface JournalEntry {
-  savedAt: string;
-  transaction: DraftTransaction;
-}
-
-interface Journal {
-  /**
-   * The engine's lines when editing began. Kept in the journal, so a draft does not depend on the run's files. If the
-   * journal is deleted while its draft is open, the next one starts from the drawing at that moment.
-   */
-  base: DraftDocument;
-  entries: JournalEntry[];
-}
 
 interface OpenDraft {
   document: DraftDocument;
@@ -33,7 +18,10 @@ interface OpenDraft {
 }
 
 /**
+ * Drafts without a database (GEODRAFT_DRAFT_STORAGE=files). It has no projects and no copies of drawings.
  * One append-only journal per run: the engine's lines first, then every confirmed edit, one JSON document per line.
+ * They are kept in the journal, so a draft does not depend on the run's files. If the journal is deleted while its
+ * draft is open, the next one starts from the drawing at that moment.
  * This process is the only writer, and it handles the requests of a run one at a time, so that checking an edit
  * against the drawing and saving it are one step.
  */
@@ -110,7 +98,7 @@ export class FileDraftStore implements DraftStore {
 
   /** A draft nobody has edited yet. Not kept in memory: until the first edit, the run's files are what counts. */
   private async newDraft(runId: string): Promise<OpenDraft | null> {
-    const document = await this.extractedLines(runId);
+    const document = await extractedLines(this.artifacts, runId);
     return document && { document, savedAt: null, lastOperation: null, operationIds: new Set() };
   }
 
@@ -142,7 +130,7 @@ export class FileDraftStore implements DraftStore {
 
   private async readRevision(runId: string, revision: number) {
     const journal = await this.readJournal(runId);
-    const base = journal?.base ?? await this.extractedLines(runId);
+    const base = journal?.base ?? await extractedLines(this.artifacts, runId);
     if (!base) return null;
     const count = revision - revisionOf(base);
     const entries = journal?.entries.slice(0, Math.max(0, count)) ?? [];
@@ -155,27 +143,13 @@ export class FileDraftStore implements DraftStore {
     };
   }
 
-  private async extractedLines(runId: string): Promise<DraftDocument | null> {
-    const document: DraftDocument = { lines: {}, order: [], layers: [], nextId: 1 };
-    for (const layer of EDITABLE_LAYERS) {
-      const file = await this.artifacts.findArtifact(runId, `${layer}.geojson`);
-      if (!file) continue;
-      document.layers.push(layer);
-      for (const line of linesFromCollection(layer, await json(file.open()) as FeatureCollection)) {
-        document.lines[line.id] = line;
-        document.order.push(line.id);
-      }
-    }
-    return document.layers.length ? document : null;
-  }
-
   /** False for an empty file too: that is all a first write leaves when it was cut short. */
   private hasJournal(runId: string) {
     return stat(this.path(runId)).then(({ size }) => size > 0, () => false);
   }
 
   private path(runId: string) {
-    return resolve(this.directory, `${runId}.jsonl`);
+    return journalPath(this.directory, runId);
   }
 
   private async readJournal(runId: string): Promise<Journal | null> {
@@ -187,10 +161,9 @@ export class FileDraftStore implements DraftStore {
       throw error;
     }
     // A write that was cut short was never acknowledged. Remove it, so the next one starts on a line of its own.
-    const complete = text.slice(0, text.lastIndexOf('\n') + 1);
+    const complete = completeLines(text);
     if (complete.length < text.length) await truncate(this.path(runId), Buffer.byteLength(complete));
-    const [first, ...rest] = complete.split('\n').filter(Boolean);
-    return first ? { base: JSON.parse(first).base, entries: rest.map(line => JSON.parse(line)) } : null;
+    return parseJournal(complete);
   }
 
   private async append(runId: string, records: object[]) {

@@ -1,5 +1,6 @@
 // Starts web, API and engine together with colored prefixes, then prints a
 // banner with the URLs once all three are listening.
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { connect } from 'node:net';
 import { resolve } from 'node:path';
@@ -15,6 +16,12 @@ const services = [
   { label: 'API', host: '127.0.0.1', port: apiPort, color: 'magenta' },
   { label: 'Engine', host: engine.hostname, port: Number(engine.port || 80), color: 'green' },
 ];
+
+// Extraction works without the database, so a failure is shown and the rest starts anyway.
+if (process.env.GEODRAFT_DRAFT_STORAGE !== 'files'
+  && spawnSync(process.execPath, [resolve(import.meta.dirname, 'db.mjs'), 'start'], { stdio: 'inherit' }).status !== 0) {
+  console.log(styleText('yellow', '\n⚠ The database is not running, so drawings cannot be opened or saved.\n'));
+}
 
 const { result } = concurrently(
   [

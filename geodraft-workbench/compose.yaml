@@ -1,0 +1,21 @@
+# The workbench database on a developer's PC. `pnpm dev` starts it; `pnpm db:stop` stops it and keeps the data.
+name: geodraft
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: geodraft
+      POSTGRES_DB: geodraft
+      POSTGRES_PASSWORD: ${GEODRAFT_DB_PASSWORD:?Run pnpm db:start, which creates .env}
+    ports:
+      - "127.0.0.1:${GEODRAFT_DB_PORT:-5434}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=geodraft", "--dbname=geodraft", "--host=127.0.0.1"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+volumes:
+  postgres:

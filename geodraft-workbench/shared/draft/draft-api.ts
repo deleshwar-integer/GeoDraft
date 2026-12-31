@@ -1,4 +1,4 @@
-// What the browser and the server say to each other about a saved draft: GET and POST /api/runs/:id/draft.
+// What the browser and the server say to each other about a saved draft: GET and POST /api/drawings/:id/draft.
 import type { DraftDocument } from './draft-document.ts';
 import type { DraftTransaction } from './draft-transactions.ts';
 
