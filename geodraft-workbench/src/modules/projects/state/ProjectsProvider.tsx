@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { includesAccess, type ProjectSummary } from '../../../../shared/projects/project-api';
+import { includesAccess, type DrawingSummary, type ProjectSummary } from '../../../../shared/projects/project-api';
 import { useAuth } from '../../auth';
 import { getProjects } from '../api/projects-api';
 
@@ -35,10 +35,22 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
   useEffect(() => { void reload(); }, [reload]);
 
   const value = useMemo(() => {
-    const target = projects?.find(project => project.id === targetId && includesAccess(project.access, 'editor')) ?? null;
+    const target = projects?.find(project => project.id === targetId && !project.archived && includesAccess(project.access, 'editor')) ?? null;
     return { available, projects, problem, reload, target, chooseTarget };
   }, [available, projects, problem, reload, targetId]);
   return <ProjectsContext.Provider value={value}>{children}</ProjectsContext.Provider>;
+}
+
+/** The project and the name of a drawing. Null while the list does not have it. */
+export function useDrawing(id: string): { project: ProjectSummary; drawing: DrawingSummary } | null {
+  const { projects } = useProjects();
+  return useMemo(() => {
+    for (const project of id ? projects ?? [] : []) {
+      const drawing = project.drawings.find(item => item.id === id);
+      if (drawing) return { project, drawing };
+    }
+    return null;
+  }, [projects, id]);
 }
 
 export function useProjects() {

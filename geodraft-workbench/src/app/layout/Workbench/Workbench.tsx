@@ -8,6 +8,7 @@ import { MapCanvas, MapToolbar, StreetView, type BasemapId } from '../../../modu
 import { useRun } from '../../../modules/run';
 import { CadBaseLayer, DraftedObjects, DraftingFrame, DraftingLayer, useDraftedLayers, useRoadToolsActive, useWorkspace } from '../../../modules/smart-drafting';
 import { ClipToggle, ClippedRoadsOverlay, useViewportClip } from '../../../modules/viewport-clip';
+import { SavedView } from './SavedView';
 import { useMeasurementLines } from './useMeasurementLines';
 
 interface WorkbenchProps {
@@ -15,6 +16,8 @@ interface WorkbenchProps {
   editorActive: boolean;
   /** Whether the Drafting step has the map, for its commands and for the road editing tools between them. */
   draftingActive: boolean;
+  /** The step to come back to. */
+  step: string;
   basemap: BasemapId;
   onBasemapChange(basemap: BasemapId): void;
   expanded: boolean;
@@ -22,7 +25,7 @@ interface WorkbenchProps {
 }
 
 /** The map and everything drawn on it. */
-export function Workbench({ editorActive, draftingActive, basemap, onBasemapChange, expanded, onToggleExpanded }: WorkbenchProps) {
+export function Workbench({ editorActive, draftingActive, step, basemap, onBasemapChange, expanded, onToggleExpanded }: WorkbenchProps) {
   const { runId } = useRun();
   const { scan } = useField();
   const scanId = scan?.id;
@@ -45,6 +48,7 @@ export function Workbench({ editorActive, draftingActive, basemap, onBasemapChan
   return <div className="min-h-[55vh] min-w-0 max-md:order-first">
     <DraftingFrame active={draftingActive}>
       <MapCanvas basemap={basemap} onBasemapChange={onBasemapChange}>
+        <SavedView basemap={basemap} step={step} />
         <CadBaseLayer shown={basemap === 'cad'} />
         <MapViewControls active={editing && !showScan} />
       <BoundaryDrawLayer showPreview={!runId} />

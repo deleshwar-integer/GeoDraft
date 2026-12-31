@@ -37,11 +37,11 @@ const reason = (error: unknown) => error instanceof ApiError ? error.message : '
 const isDragging = () => document.body.classList.contains('leaflet-dragging');
 
 /**
- * Opens the saved draft of a run and keeps it up to date. Only confirmed edits are sent, as small records of what
+ * Opens the saved lines of a drawing and keeps it up to date. Only confirmed edits are sent, as small records of what
  * changed, one request at a time and never during a drag. An edit counts as saved once the server acknowledges it.
  */
-export function useDraftSaving(runId: string, state: EditorState, dispatch: Dispatch<EditorAction>): DraftSaving {
-  const { runId: openRun, session, pending } = state;
+export function useDraftSaving(drawingId: string, state: EditorState, dispatch: Dispatch<EditorAction>): DraftSaving {
+  const { drawingId: openRun, session, pending } = state;
   const [conflict, setConflict] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [failures, setFailures] = useState(0);
@@ -57,7 +57,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
     const opening = newSession();
     currentSession.current = opening;
     let retry: ReturnType<typeof setTimeout>;
-    dispatch({ type: 'begin', runId: null, draft: null });
+    dispatch({ type: 'begin', drawingId: null, draft: null });
     setConflict(false);
     setProblem(null);
     setFailures(0);
@@ -66,10 +66,10 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
 
     async function open(attempt: number) {
       try {
-        const opened = await openDraft(runId, opening);
+        const opened = await openDraft(drawingId, opening);
         if (currentSession.current !== opening) return;
-        if (opened.takenOver.length && keepUnsent(runId, opening, opened.pending)) opened.takenOver.forEach(forgetUnsent);
-        dispatch({ type: 'begin', runId, session: opening, draft: opened.draft, pending: opened.pending });
+        if (opened.takenOver.length && keepUnsent(drawingId, opening, opened.pending)) opened.takenOver.forEach(forgetUnsent);
+        dispatch({ type: 'begin', drawingId, session: opening, draft: opened.draft, pending: opened.pending });
         setConflict(opened.conflict);
         setUnusable(opened.unusable);
         setHeld(opened.held);
@@ -80,12 +80,12 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
         retry = setTimeout(() => void open(attempt + 1), retryDelay(attempt));
       }
     }
-    if (runId) void open(1);
+    if (drawingId) void open(1);
     return () => {
       currentSession.current = '';
       clearTimeout(retry);
     };
-  }, [runId, opened, dispatch]);
+  }, [drawingId, opened, dispatch]);
 
   useEffect(() => {
     if (openRun) setKept(keepUnsent(openRun, session, pending));
@@ -97,7 +97,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
     setUrgent(false);
     try {
       const reply = await saveTransactions(openRun, pending);
-      dispatch({ type: 'acknowledge', runId: openRun, operationIds: reply.acknowledged });
+      dispatch({ type: 'acknowledge', drawingId: openRun, operationIds: reply.acknowledged });
       if (!reply.conflict) clearWholeDraft(openRun);
       if (currentSession.current !== session) return;
       setConflict(reply.conflict);
@@ -141,7 +141,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
     keepUnsent(run, session, []);
     clearWholeDraft(run);
     currentSession.current = newSession();
-    dispatch({ type: 'begin', runId: run, session: currentSession.current, draft: document && { doc: document, savedAt } });
+    dispatch({ type: 'begin', drawingId: run, session: currentSession.current, draft: document && { doc: document, savedAt } });
     setConflict(false);
   }), [attempt, session, dispatch]);
 
@@ -152,7 +152,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
       const { document, savedAt, reverted } = await readSavedDraft(run);
       if (currentSession.current !== session) return;
       currentSession.current = newSession();
-      dispatch({ type: 'begin', runId: run, session: currentSession.current, draft: document && { doc: document, savedAt: reverted ? null : savedAt } });
+      dispatch({ type: 'begin', drawingId: run, session: currentSession.current, draft: document && { doc: document, savedAt: reverted ? null : savedAt } });
     });
   }, [attempt, held, session, dispatch]);
 

@@ -50,7 +50,7 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts,
     });
   });
 
-  app.post<{ Params: { id: string } }>('/api/runs/:id/manual-draft', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
+  app.post<{ Params: { id: string }; Querystring: { drawing?: string } }>('/api/runs/:id/manual-draft', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id } = request.params;
     if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
     const body = request.body;
@@ -59,7 +59,7 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts,
     }
     try {
       const file = await engine.exportDraft(id, body);
-      if (file.status === 200) await records?.recordExport(request.user!, id, (body as { format?: unknown }).format);
+      if (file.status === 200) await records?.recordExport(request.user!, id, (body as { format?: unknown }).format, request.query.drawing);
       return engineFileResponse(reply, file);
     } catch (error) {
       request.log.warn({ err: error }, 'Automation engine unavailable');

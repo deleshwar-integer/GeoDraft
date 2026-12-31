@@ -46,3 +46,5 @@ export const BASEMAPS: Record<BasemapId, Basemap> = {
     maxNativeZoom: 20,
   },
 };
+
+export const isBasemap = (id: string): id is BasemapId => Object.hasOwn(BASEMAPS, id);

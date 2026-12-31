@@ -20,7 +20,7 @@ interface LayerOverlaysProps {
 export function LayerOverlays({ exclude = [] }: LayerOverlaysProps) {
   const map = useMap();
   const { layers } = useLayers();
-  const { parcelPreview } = useRun();
+  const { parcelPreview, view: savedView } = useRun();
   const group = useRef<L.LayerGroup | null>(null);
   const rendered = useRef(new Map<string, { data: FeatureCollection; layer: L.GeoJSON | L.FeatureGroup }>());
   const excluded = exclude.join('|');
@@ -88,12 +88,13 @@ export function LayerOverlays({ exclude = [] }: LayerOverlaysProps) {
         item = { data, layer };
         rendered.current.set(entry.name, item);
         const bounds = layer.getBounds();
-        if (key === 'boundary' && bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 });
+        // A drawing that was open before goes back to where the engineer was looking.
+        if (key === 'boundary' && !savedView && bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 });
       }
       if (enabled && !skipped.has(key) && (key !== 'parcels' || !parcelPreview)) target.addLayer(item.layer);
       else target.removeLayer(item.layer);
     }
-  }, [map, layers, excluded, parcelPreview]);
+  }, [map, layers, excluded, parcelPreview, savedView]);
 
   return null;
 }

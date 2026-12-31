@@ -6,7 +6,7 @@ The same list is in the workbench under Drafting settings, on the **Commands** a
 
 Lines and arcs are drawn with the road editing tools at the start of the toolbar above the map, not with a command.
 
-By default only `FILLET`, `VSNAP`, `LAYER`, `UNDO`, `REDO` and `SAVE` are on. An administrator switches the others on in the [Admin step](../../README.md#admin-settings).
+By default only `FILLET`, `VSNAP`, `LAYER`, `UNDO`, `REDO`, `SAVE`, `SAVEAS` and `OPEN` are on. An administrator switches the others on in the [Admin step](../../README.md#admin-settings).
 
 Type a name or an alias over the map and press Enter or Space. Upper and lower case make no difference. The capital letter of an option is the part you need to type, such as `R` for Radius.
 
@@ -79,6 +79,8 @@ Type a name or an alias over the map and press Enter or Space. Upper and lower c
 | `UNDO` | `U` | Undo the last edit | Nothing |  |
 | `REDO` |  | Redo the last undone edit | Nothing |  |
 | `SAVE` |  | Save the edits | Nothing |  |
+| `SAVEAS` |  | Save the drawing as a copy with another name | Nothing |  |
+| `OPEN` |  | Go to the list of projects and drawings | Nothing |  |
 
 `FILLET` and `CHAMFER` trim both lines to the new corner. A line that goes on more than 20 ft past the corner, such as the main road at a T junction, stays whole, and only the other line is trimmed.
 
@@ -125,6 +127,8 @@ It lies on the lower left of the map. Messages appear above it for 5 seconds, er
 | Undo | `Ctrl+Z` |  | Works |  |
 | Redo | `Ctrl+Y` | `Ctrl+Shift+Z` | Works |  |
 | Save | `Ctrl+S` | `Alt+Shift+W` | Shared with the browser | Browsers use Ctrl+S to save the page. |
+| Save as copy | `Ctrl+Shift+S` |  | Shared with the browser | Works on every step. |
+| Projects and drawings | `Ctrl+O` |  | Shared with the browser | Works on every step. Browsers use Ctrl+O to open a file. |
 | Show or hide the command line | `Ctrl+9` | `Alt+Shift+9` | Shared with the browser | Browsers use Ctrl+9 for the last tab. |
 | Erase the selection | `Delete` |  | Works |  |
 | Cancel | `Escape` |  | Works |  |

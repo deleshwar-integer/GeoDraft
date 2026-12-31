@@ -1,7 +1,7 @@
 import { addVertex, curveFit, deform, deleteVertex, lockVertex, pairShift, segmentArc, snapVertices } from './correct';
 import { chamfer, fillet } from './corners';
 import { breakLine, extend, join, offset, polylineEdit, trim } from './cut';
-import { alignedDimension, analyze, area, distance, identify, layers, redo, regenerate, save, undo, zoom } from './inquire';
+import { alignedDimension, analyze, area, distance, identify, layers, open, redo, regenerate, save, saveAs, undo, zoom } from './inquire';
 import { align, copy, erase, mirrorCommand, move, rotateCommand, scaleCommand, stretch } from './modify';
 import type { CommandContext, Run } from './prompt';
 
@@ -75,6 +75,8 @@ export const COMMANDS: readonly CommandDefinition[] = [
   define('UNDO', ['U'], 'View', undo, 'Undo the last edit', 'Nothing', [], { ...instant, keys: 'Ctrl+Z' }),
   define('REDO', [], 'View', redo, 'Redo the last undone edit', 'Nothing', [], { ...instant, keys: 'Ctrl+Y' }),
   define('SAVE', [], 'View', save, 'Save the edits', 'Nothing', [], { ...instant, keys: 'Ctrl+S' }),
+  define('SAVEAS', [], 'View', saveAs, 'Save the drawing as a copy with another name', 'Nothing', [], { ...instant, keys: 'Ctrl+Shift+S' }),
+  define('OPEN', [], 'View', open, 'Go to the list of projects and drawings', 'Nothing', [], { ...instant, keys: 'Ctrl+O' }),
 ];
 
 /** Names and aliases to commands. Lookup ignores case. */

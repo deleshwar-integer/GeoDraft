@@ -2,17 +2,17 @@ import type { SavedDraft, SaveReply, SaveRequest } from '../../../../shared/draf
 import type { DraftTransaction } from '../../../../shared/draft/draft-transactions';
 import { ApiError, apiFetch, errorMessage, requestJson } from '../../../shared/lib/http';
 
-const draftUrl = (runId: string) => `/api/drawings/${encodeURIComponent(runId)}/draft`;
+const draftUrl = (drawingId: string) => `/api/drawings/${encodeURIComponent(drawingId)}/draft`;
 
-/** The saved draft of a run, or the drawing as it was at an earlier revision. Revision 0 is what the engine extracted. */
-export function readSavedDraft(runId: string, revision?: number): Promise<SavedDraft> {
-  return requestJson(draftUrl(runId) + (revision === undefined ? '' : `?revision=${revision}`));
+/** The saved lines of a drawing, or the drawing as it was at an earlier revision. Revision 0 is what the engine extracted. */
+export function readSavedDraft(drawingId: string, revision?: number): Promise<SavedDraft> {
+  return requestJson(draftUrl(drawingId) + (revision === undefined ? '' : `?revision=${revision}`));
 }
 
 /** Save confirmed edits. `conflict` is true when the drawing was changed elsewhere, and then nothing new is saved. */
-export async function saveTransactions(runId: string, transactions: DraftTransaction[]): Promise<SaveReply & { conflict: boolean }> {
+export async function saveTransactions(drawingId: string, transactions: DraftTransaction[]): Promise<SaveReply & { conflict: boolean }> {
   const request: SaveRequest = { transactions };
-  const response = await apiFetch(draftUrl(runId), {
+  const response = await apiFetch(draftUrl(drawingId), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(request),

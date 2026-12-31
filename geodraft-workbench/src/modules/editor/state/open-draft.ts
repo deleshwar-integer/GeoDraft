@@ -20,24 +20,24 @@ export interface OpenedDraft {
 }
 
 /** Find the drawing a run should open with. Edits an earlier session could not send are sent first. */
-export async function openDraft(runId: string, session: string): Promise<OpenedDraft> {
+export async function openDraft(drawingId: string, session: string): Promise<OpenedDraft> {
   let unusable = false, held: string | null = null;
-  for (const { key, runId: owner, transactions } of readUnsent()) {
+  for (const { key, drawingId: owner, transactions } of readUnsent()) {
     try {
       const reply = await saveTransactions(owner, transactions);
       if (!reply.conflict) {
         forgetUnsent(key);
         clearWholeDraft(owner);
-      } else if (owner === runId) {
+      } else if (owner === drawingId) {
         const pending = transactions.filter(edit => !reply.acknowledged.includes(edit.operationId));
-        const { document, savedAt } = await readSavedDraft(runId, pending[0].baseRevision);
+        const { document, savedAt } = await readSavedDraft(drawingId, pending[0].baseRevision);
         const doc = applyTransactions(document!, pending);
         return { draft: { doc, savedAt: savedAt ?? new Date().toISOString() }, pending, conflict: true, takenOver: [key], unusable, held };
       }
     } catch (error) {
       // Without an answer nothing is known yet, so opening is tried again. A refusal would only repeat itself.
       const refused = error instanceof DraftConflict || (error instanceof ApiError && error.status >= 400 && error.status < 500);
-      if (owner !== runId) continue;
+      if (owner !== drawingId) continue;
       if (!refused) throw error;
       if (error instanceof ApiError && (error.status === 423 || error.status === 403)) {
         held = error.message;
@@ -47,17 +47,17 @@ export async function openDraft(runId: string, session: string): Promise<OpenedD
     }
   }
 
-  const saved = await readSavedDraft(runId);
-  const kept = readWholeDraft(runId);
+  const saved = await readSavedDraft(drawingId);
+  const kept = readWholeDraft(drawingId);
   if (kept) {
-    const { document } = await readSavedDraft(runId, 0);
+    const { document } = await readSavedDraft(drawingId, 0);
     const changes = diffDocuments(document!, withLayersFrom(kept.doc, document!));
     if (changes.length) {
       const pending = [{ operationId: `${session}:1`, operation: 'restore-browser-draft', baseRevision: 0, changes }];
       const doc = applyTransactions(document!, pending);
       return { draft: { doc, savedAt: kept.savedAt }, pending, conflict: saved.revision > 0, takenOver: [], unusable, held };
     }
-    clearWholeDraft(runId);
+    clearWholeDraft(drawingId);
   }
   return {
     draft: saved.document && { doc: saved.document, savedAt: saved.reverted ? null : saved.savedAt },

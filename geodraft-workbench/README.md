@@ -2,7 +2,7 @@
 
 A drafting workspace for engineers, built on the sibling `automation_tool` Python engine. The NBC project supplied the workflow, the layer palette and the polyline editing controls. The look is the production HR portal's (`../web`): its design tokens with light and dark themes, collapsible sidebar, page header and form components.
 
-After [signing in](#people-and-projects), **Projects** lists your drawings and the ones shared with you. Open one to continue where you stopped.
+After [signing in](#people-and-projects), **Projects** lists your drawings and the ones shared with you. Open one to continue where you stopped. See [Finding and reopening drawings](#finding-and-reopening-drawings).
 
 The workflow has four steps and a report page, one tab each:
 
@@ -26,7 +26,7 @@ src/
   styles/         Tailwind entry (index.css), the portal's design tokens and sidebar styles (tokens.css)
   modules/
     auth/         Sign-in page, the signed-in person, the message when a session ends
-    projects/     Project list, sharing, the choice of project for a new extraction
+    projects/     Project list, search, drawing names, copies, archive, sharing, the choice of project for a new extraction
     map/          Leaflet map, basemaps, toolbar, useMap
     boundary/     DA boundary (file parsing, drawing on the map, picker) and the CAD base point (fields, map marker, pick on map)
     field/        Field GeoPackage scan: upload and progress, estimated road edges on the map, suggested locations that fill the DA and base point
@@ -125,8 +125,8 @@ Everyone signs in. A person has one role in the company, and one access level in
 | --- | --- |
 | Viewer | Open drawings and export them |
 | Reviewer | Also give feedback on suggested corrections |
-| Editor | Also edit drawings, add references and run extractions into the project |
-| Owner | Also rename and share the project, and take over a drawing someone else is editing |
+| Editor | Also edit, rename and copy drawings, add references and run extractions into the project |
+| Owner | Also change the details of the project, share it, archive it or its drawings, and take over a drawing someone else is editing |
 
 A project is **Private** (its members only) or **Team** (every engineer can view it). It always has an owner. Extractions go to **My drawings**, a private project of your own, unless you choose another. Drawings from before there was a login belong to the first admin.
 
@@ -148,9 +148,33 @@ In code, every route under `/api` states who may use it in `config.access` (`ser
 
 Without a database (`GEODRAFT_DRAFT_STORAGE=files`) there is no login, and the server only listens on this PC.
 
+### Finding and reopening drawings
+
+**Projects** shows the drawings you opened last, then every project with its drawings. The search looks at the name, number, client, location, description and owners of a project, and at the name of a drawing and the beginning of its ID. All its words must match.
+
+- **Reopening.** A drawing opens on the step, map position, map style and layers where you left it. Each person has their own, viewers too. A drawing you never opened starts on Edit, zoomed to its boundary.
+- **Save as copy** makes a second drawing in the same project, with every edit up to now. The two then change separately. Both use the files of the same run, so they share its report and its Smart Drafting references.
+- **Archive** hides a project or a drawing and deletes nothing. **Show archived** lists them with **Restore**. An archived project takes no new extractions. "My drawings" cannot be archived.
+
+The header shows `Project / Drawing` and whether the edits are saved: *Saved*, *Saving*, *Not saved yet*, or what is wrong. Click it to save now.
+
+| Key | Does |
+| --- | --- |
+| `Ctrl+S` | Save now |
+| `Ctrl+Shift+S` | Save as copy |
+| `Ctrl+O` | Go to Projects |
+
+| Endpoint | Does |
+| --- | --- |
+| `POST /api/drawings/:id/open` | Returns the `runId` and the saved `view`, and puts the drawing under the recent ones |
+| `POST /api/drawings/:id/view` | Remembers the view of this person |
+| `POST /api/drawings/:id` | Renames: `{ "name": "…" }` |
+| `POST /api/drawings/:id/copy` | Copies: `{ "name": "…" }`, returns the new `id` |
+| `POST /api/drawings/:id/archive`, `POST /api/projects/:id/archive` | `{ "archived": true }` or `false` |
+
 ### Saved drafts
 
-A run has one draft, for everyone who may open its project. Nothing is sent while you drag. Half a second after a drop, the browser sends what changed, for example one vertex with its position before and after:
+A drawing has one draft, for everyone who may open its project. Nothing is sent while you drag. Half a second after a drop, the browser sends what changed, for example one vertex with its position before and after:
 
 ```json
 { "operationId": "1x9f2kq8ab:6", "operation": "translate", "baseRevision": 5, "changes": [
@@ -160,15 +184,15 @@ A run has one draft, for everyone who may open its project. Nothing is sent whil
 - `POST /api/drawings/:id/draft` takes `{ "transactions": [...] }`. The server applies them to the saved drawing and answers with the new `revision` and the `acknowledged` operation IDs. It saves nothing and answers 409 when `baseRevision` or any previous value does not match the saved drawing. An operation sent twice is saved once.
 - `GET /api/drawings/:id/draft` returns `{ revision, savedAt, reverted, document }`. `document` is null until the first edit. `?revision=N` returns the drawing as it was then; revision 0 is what the engine extracted.
 - Undo, redo and **Discard all edits** are edits too. The revision only goes up, so a result worked out on an older drawing can always be recognised (`lib/result-basis.ts`).
-- Edits the server has not acknowledged stay in the browser's local storage under `geodraft:unsent@<person>:<run id>:<session>`, for each person apart, and are sent again, also after the page was closed.
+- Edits the server has not acknowledged stay in the browser's local storage under `geodraft:unsent@<person>:<drawing id>:<session>`, for each person apart, and are sent again, also after the page was closed.
 - When the draft was changed in another window, the Edit tab keeps your drawing on screen, stops saving, and asks whether to save your drawing over the other one or to drop your latest edits. It never merges the two by itself.
 - Whole drawings that older versions kept in the browser (`geodraft:draft:<run id>`) become the first saved edit when the run is opened.
 
-The first drawing of a run has the id of the run, so `:id` is the run ID there.
+The first drawing of a run has the id of the run, so `:id` is the run ID there. A copy has an id of its own.
 
 ### Database
 
-Drawings are kept in PostgreSQL 17. `pnpm dev` starts it in Docker on `127.0.0.1:5434` (`compose.yaml`) and writes a random password to `.env` the first time. The server applies the numbered files in `server/database/migrations` when it starts. Never change a migration that others have; add the next number.
+Drawings are kept in PostgreSQL 17. `pnpm dev` starts it in Docker on `127.0.0.1:5434` (`compose.yaml`) and writes a random password to `.env` the first time. The server applies the numbered files in `server/database/migrations` when it starts. Never change a migration that others have; add the next number. The server does not start on a database that has a migration it does not know, so after switching to an older branch, restore a backup from before.
 
 | Command | Does |
 | --- | --- |
@@ -189,9 +213,9 @@ Why editing and saving work this way, with measurements and known limits: [docs/
 
 ### Admin settings
 
-The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
+The **Admin** step switches drafting tools on or off for everyone on the server. A tool that is off is not on the toolbar and does not run from the command line, an alias or a shortcut. Undo, redo, save, save as copy, open and the Drafting settings button always stay on. Dragging a point of a selected line is not a tool, so it keeps working. When the settings cannot be read, every tool has its default.
 
-By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo and save are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
+By default the road editing tools, FILLET, VSNAP, LAYER, undo, redo, save, save as copy and open are on, and every other command is off. The defaults are in `shared/settings/tool-access.ts`. A new command is off until it is added there or switched on.
 
 The road editing tools are the Edit step's own (`RoadEditingTools` and `EditorLayer`), shown on the Drafting step as well. Admin lists them under **Draw**, and their switches apply to Drafting only. There are no other commands for drawing lines. On the Drafting step they have the map's clicks and keys until a command starts, and get them back when it ends (`useRoadToolsActive`).
 

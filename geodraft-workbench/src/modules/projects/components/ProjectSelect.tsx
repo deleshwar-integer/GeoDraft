@@ -6,7 +6,7 @@ import { useProjects } from '../state/ProjectsProvider';
 export function ProjectSelect({ disabled }: { disabled?: boolean }) {
   const { available, projects, target, chooseTarget } = useProjects();
   if (!available) return null;
-  const choices = (projects ?? []).filter(project => !project.personal && includesAccess(project.access, 'editor'));
+  const choices = (projects ?? []).filter(project => !project.personal && !project.archived && includesAccess(project.access, 'editor'));
   return <Field label="Save in project">
     <SelectField value={target?.personal ? '' : target?.id ?? ''} disabled={disabled} onValueChange={chooseTarget}>
       <option value="">My drawings</option>

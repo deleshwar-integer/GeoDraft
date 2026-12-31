@@ -31,12 +31,12 @@ function AutomaticControls() {
 
 /** The tool column of the Drafting step: the road editing tools, how much the system may do, and the tabs about the drawing. */
 export function DraftingPanel() {
-  const { workspace, status, problem, preferences } = useWorkspace(), { runId } = useRun(), [confirming, setConfirming] = useState(false);
+  const { workspace, status, problem, preferences } = useWorkspace(), { drawingId, runId } = useRun(), [confirming, setConfirming] = useState(false);
   const { mode } = preferences, roadTools = useRoadToolsActive(true), analyzes = workspace.allows('ANALYZE');
   return <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
     {!runId && <Notice>Extract roads or open a saved run first. Its lines appear here for drafting.</Notice>}
     {status === 'loading' && <SkeletonRegion label="Reading the run" className="grid gap-2"><Skeleton className="h-8 w-full" /><Skeleton className="h-24 w-full" /></SkeletonRegion>}
-    {status === 'failed' && <Notice tone="error" action={<Button size="sm" variant="secondary" onClick={() => void workspace.open(runId)}>Try again</Button>}>
+    {status === 'failed' && <Notice tone="error" action={<Button size="sm" variant="secondary" onClick={() => void workspace.open(runId, drawingId)}>Try again</Button>}>
       The coordinates and verified widths of this run could not be read, so typed commands are off. The road editing tools still work. {problem}
     </Notice>}
     <SavingNotices />

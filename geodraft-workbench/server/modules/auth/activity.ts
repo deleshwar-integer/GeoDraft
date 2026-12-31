@@ -3,7 +3,8 @@ import type { PoolClient } from 'pg';
 export interface Activity {
   userId: string | null;
   action: 'signed-in' | 'signed-out' | 'invited' | 'invitation-cancelled' | 'person-changed' | 'project-created' | 'project-changed'
-    | 'member-changed' | 'admin-access' | 'editing-taken-over' | 'exported';
+    | 'member-changed' | 'admin-access' | 'editing-taken-over' | 'exported'
+    | 'drawing-renamed' | 'drawing-copied' | 'archived' | 'unarchived';
   projectId?: string;
   drawingId?: string;
   details?: object;

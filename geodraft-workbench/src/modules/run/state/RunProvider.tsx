@@ -1,7 +1,8 @@
 import type { FeatureCollection } from 'geojson';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getLayerCatalog, getRunReport, getRunStatus, previewParcels, startParcelPreview, getParcelPreview, startRun, type LayerEntry, type RunInput, type ParcelEvent } from '../api/run-api';
-import { useProjects } from '../../projects';
+import type { SavedView } from '../../../../shared/projects/project-api';
+import { openDrawing, useProjects } from '../../projects';
 import { parseProgress, type RunProgress } from '../lib/progress';
 import { regridStatus } from '../lib/regrid-status';
 
@@ -17,8 +18,12 @@ export interface RunMessage {
 export type RunPhase = 'idle' | 'extracting' | 'loading' | 'ready' | 'failed' | 'preview';
 
 interface RunContextValue {
-  /** The open run, or an empty string before one is open. */
+  /** The open drawing, or an empty string before one is open. Its lines and edits are kept under this id. */
+  drawingId: string;
+  /** The extraction the drawing is based on. The first drawing of a run has the same id, a copy has one of its own. */
   runId: string;
+  /** Where this person left the drawing, or null the first time. */
+  view: SavedView | null;
   parcelPreview: FeatureCollection | null;
   parcelEvents: ParcelEvent[];
   loadParcelPreview(input: Parameters<typeof previewParcels>[0]): Promise<void>;
@@ -37,6 +42,8 @@ interface RunContextValue {
 }
 
 interface OpenRun {
+  drawingId: string;
+  view: SavedView | null;
   runId: string;
   catalog: LayerEntry[];
   downloads: LayerEntry[];
@@ -45,8 +52,8 @@ interface OpenRun {
 const RunContext = createContext<RunContextValue | null>(null);
 
 export function RunProvider({ children }: { children: ReactNode }) {
-  const { reload } = useProjects();
-  const [open, setOpen] = useState<OpenRun>({ runId: '', catalog: [], downloads: [] });
+  const { available, reload } = useProjects();
+  const [open, setOpen] = useState<OpenRun>({ drawingId: '', view: null, runId: '', catalog: [], downloads: [] });
   const [message, setMessage] = useState<RunMessage>({ text: 'Choose a project boundary to start.', tone: 'info' });
   const [phase, setPhase] = useState<RunPhase>('idle');
   const [progress, setProgress] = useState<RunProgress | null>(null);
@@ -89,12 +96,15 @@ export function RunProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const openRun = useCallback(async (id: string) => {
-    if (!RUN_ID_PATTERN.test(id)) throw new Error('A run ID is 32 lowercase hex characters.');
+  const openRun = useCallback(async (drawingId: string) => {
+    if (!RUN_ID_PATTERN.test(drawingId)) throw new Error('A run ID is 32 lowercase hex characters.');
+    const { runId: id, view } = available ? await openDrawing(drawingId) : { runId: drawingId, view: null };
     const [entries, report] = await Promise.all([getLayerCatalog(id), getRunReport(id).catch(() => null)]);
     if (!mounted.current) return;
     clearParcelPreview();
     setOpen({
+      drawingId,
+      view,
       runId: id,
       catalog: entries.filter(entry => entry.type === GEOJSON),
       downloads: entries.filter(entry => entry.type !== GEOJSON),
@@ -107,7 +117,7 @@ export function RunProvider({ children }: { children: ReactNode }) {
     const parcelMessage = regridStatus(report);
     const parcelIssue = (report?.parcels && !['success', 'disabled'].includes(report.parcels.status)) || report?.regrid?.status === 'empty' || report?.regrid?.status === 'unavailable' || report?.regrid?.status === 'possibly_truncated';
     setMessage({ text: ['Run loaded. Edit the road lines, then export the draft.', parcelMessage].filter(Boolean).join(' '), tone: parcelIssue ? 'info' : 'ok' });
-  }, [clearParcelPreview]);
+  }, [available, clearParcelPreview]);
 
   const loadParcelPreview = useCallback((input: Parameters<typeof previewParcels>[0]) => guarded(async () => {
     const version = ++previewVersion.current;

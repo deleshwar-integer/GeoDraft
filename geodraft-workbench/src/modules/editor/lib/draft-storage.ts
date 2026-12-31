@@ -10,7 +10,7 @@ export interface StoredDraft {
 /** Confirmed edits that an editing session in this browser has not got onto the server. */
 export interface UnsentEdits {
   key: string;
-  runId: string;
+  drawingId: string;
   transactions: DraftTransaction[];
 }
 
@@ -19,12 +19,12 @@ const UNSENT = 'geodraft:unsent:';
 let person = '';
 export const keepUnsentFor = (userId: string) => { person = userId; };
 const prefix = () => person ? `geodraft:unsent@${person}:` : UNSENT;
-const unsentKey = (runId: string, session: string) => `${prefix()}${runId}:${session}`;
+const unsentKey = (drawingId: string, session: string) => `${prefix()}${drawingId}:${session}`;
 
 /** Keep a session's unsent edits until the server has them. Returns false when the browser refuses, for example when storage is full. */
-export function keepUnsent(runId: string, session: string, transactions: DraftTransaction[]): boolean {
+export function keepUnsent(drawingId: string, session: string, transactions: DraftTransaction[]): boolean {
   try {
-    const key = unsentKey(runId, session);
+    const key = unsentKey(drawingId, session);
     if (transactions.length) localStorage.setItem(key, JSON.stringify(transactions));
     else localStorage.removeItem(key);
     return true;
@@ -41,7 +41,7 @@ export function readUnsent(): UnsentEdits[] {
       if (!start) return [];
       const transactions: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
       return Array.isArray(transactions) && transactions.length
-        ? [{ key, runId: key.slice(start.length).split(':')[0], transactions }] : [];
+        ? [{ key, drawingId: key.slice(start.length).split(':')[0], transactions }] : [];
     });
   } catch {
     return [];
@@ -53,7 +53,7 @@ export function forgetUnsent(key: string) {
 }
 
 // Before drafts were saved on the server, the browser kept the whole edited drawing under this key.
-const wholeDraftKey = (runId: string) => `geodraft:draft:${runId}`;
+const wholeDraftKey = (drawingId: string) => `geodraft:draft:${drawingId}`;
 
 function isDraft(value: unknown): value is StoredDraft {
   const draft = value as StoredDraft | null;
@@ -62,18 +62,18 @@ function isDraft(value: unknown): value is StoredDraft {
     && Array.isArray(draft.doc.layers) && typeof draft.doc.lines === 'object';
 }
 
-export function readWholeDraft(runId: string): StoredDraft | null {
+export function readWholeDraft(drawingId: string): StoredDraft | null {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(wholeDraftKey(runId)) ?? 'null');
+    const value: unknown = JSON.parse(localStorage.getItem(wholeDraftKey(drawingId)) ?? 'null');
     return isDraft(value) ? value : null;
   } catch {
     return null;
   }
 }
 
-export function clearWholeDraft(runId: string) {
+export function clearWholeDraft(drawingId: string) {
   try {
-    localStorage.removeItem(wholeDraftKey(runId));
+    localStorage.removeItem(wholeDraftKey(drawingId));
   } catch {
     // Storage can be unavailable. There is nothing to clear then.
   }

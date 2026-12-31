@@ -1,9 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { Database } from '../../database/database.ts';
 import { revisionOf, type DraftDocument } from '../../../shared/draft/draft-document.ts';
 import { applyTransactions, DraftConflict, type DraftTransaction } from '../../../shared/draft/draft-transactions.ts';
 import type { RunArtifactStore } from '../runs/run-contracts.ts';
 import { Refusal } from '../../http/refusal.ts';
+import { record } from '../auth/activity.ts';
 import type { DraftStore } from './draft-contracts.ts';
 import type { Journal, JournalEntry } from './draft-journal.ts';
 import { takeLock } from './editing-store.ts';
@@ -120,6 +122,25 @@ export class PostgresDraftStore implements DraftStore {
       if (error instanceof Refused) return error.reply;
       throw error;
     }
+  }
+
+  /** Make a drawing of its own from the saved state of this one, with all its edits, so that they can still be taken back there. Returns its id. */
+  async copy(id: string, name: string, userId: string): Promise<string> {
+    return this.database.transaction(async client => {
+      this.refuseNotCopied(id);
+      const copy = randomBytes(16).toString('hex');
+      // Locked, so that an edit saved at this moment is in the copy as a whole or not at all.
+      const { rows: [{ project_id: projectId }] } = await client.query<{ project_id: string }>('SELECT project_id FROM drawings WHERE id = $1 FOR UPDATE', [id]);
+      await client.query(`INSERT INTO drawings (id, project_id, run_id, name, revision, copied_from)
+        SELECT $2, project_id, run_id, $3, revision, id FROM drawings WHERE id = $1`, [id, copy, name]);
+      await client.query('INSERT INTO drawing_bases (drawing_id, revision, document) SELECT $2, revision, document FROM drawing_bases WHERE drawing_id = $1', [id, copy]);
+      await client.query(`INSERT INTO drawing_edits (drawing_id, revision, operation_id, operation, tag, changes, saved_at, user_id)
+        SELECT $2, revision, operation_id, operation, tag, changes, saved_at, user_id FROM drawing_edits WHERE drawing_id = $1`, [id, copy]);
+      await client.query(`INSERT INTO workspace_states (user_id, drawing_id, view) SELECT user_id, $2, view FROM workspace_states
+        WHERE drawing_id = $1 AND user_id = $3`, [id, copy, userId]);
+      await record(client, { userId, action: 'drawing-copied', projectId, drawingId: copy, details: { from: id, name } });
+      return copy;
+    });
   }
 
   /** The drawing, locked until the transaction ends. What it starts from is kept with its first edit. */

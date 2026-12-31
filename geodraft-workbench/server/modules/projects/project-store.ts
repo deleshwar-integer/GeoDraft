@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { Database } from '../../database/database.ts';
 import type { CurrentUser } from '../../../shared/auth/auth-api.ts';
-import type { AccessLevel, DrawingSummary, ProjectMember, ProjectSummary, Visibility } from '../../../shared/projects/project-api.ts';
+import type { AccessLevel, DrawingSummary, ProjectDetails, ProjectMember, ProjectSummary, Visibility } from '../../../shared/projects/project-api.ts';
 import { record } from '../auth/activity.ts';
 import { Refusal } from '../../http/refusal.ts';
 import type { RunArtifactStore } from '../runs/run-contracts.ts';
@@ -87,6 +87,8 @@ export class ProjectStore {
     const access = typeof projectId === 'string' ? await this.access(user, projectId) : null;
     if (!access) throw new Refusal(404, 'This project does not exist, or it is not shared with you.');
     if (access !== 'editor' && access !== 'owner') throw new Refusal(403, 'You can view this project, but not add drawings to it.');
+    const { rows } = await this.database.use(client => client.query('SELECT 1 FROM projects WHERE id = $1 AND archived_at IS NOT NULL', [projectId]));
+    if (rows.length) throw new Refusal(409, 'This project is archived. Restore it first, or choose another one.');
     return projectId as string;
   }
 
@@ -98,10 +100,12 @@ export class ProjectStore {
     await this.database.use(client => client.query("UPDATE runs SET status = $2 WHERE id = $1 AND status = 'running'", [runId, status]));
   }
 
-  async recordExport(user: CurrentUser, runId: string, format: unknown) {
+  async recordExport(user: CurrentUser, runId: string, format: unknown, drawingId: unknown) {
     await this.database.use(async client => {
-      const { rows } = await client.query<{ project_id: string }>('SELECT project_id FROM runs WHERE id = $1', [runId]);
-      await record(client, { userId: user.id, action: 'exported', projectId: rows[0]?.project_id, drawingId: runId, details: { format: format === 'dxf' ? 'dxf' : 'zip' } });
+      // A run can have several drawings. The browser says which one it was, and the first one counts when that is not one of them.
+      const { rows } = await client.query<{ id: string; project_id: string }>(
+        'SELECT id, project_id FROM drawings WHERE run_id = $1 AND id IN ($1, $2) ORDER BY id = $1 LIMIT 1', [runId, typeof drawingId === 'string' ? drawingId : runId]);
+      await record(client, { userId: user.id, action: 'exported', projectId: rows[0]?.project_id, drawingId: rows[0]?.id, details: { format: format === 'dxf' ? 'dxf' : 'zip' } });
     });
   }
 
@@ -111,22 +115,24 @@ export class ProjectStore {
     await this.settleRuns();
     return this.database.use(async client => {
       const projects = await client.query<Omit<ProjectSummary, 'drawings' | 'access'> & { access: AccessLevel | null }>(`
-        SELECT projects.id, projects.name, projects.visibility, mine.access, mine.access IS NOT NULL AS member,
+        SELECT projects.id, projects.name, number, client, location, description, archived_at IS NOT NULL AS archived, projects.visibility, mine.access, mine.access IS NOT NULL AS member,
           projects.personal_for IS NOT DISTINCT FROM $1::uuid AS personal,
           array(SELECT users.name FROM project_members JOIN users ON users.id = user_id WHERE project_id = projects.id AND access = 'owner' ORDER BY users.name) AS owners
         FROM projects LEFT JOIN project_members AS mine ON mine.project_id = projects.id AND mine.user_id = $1
         WHERE mine.access IS NOT NULL OR projects.visibility = 'team' OR $2
         ORDER BY projects.updated_at DESC`, [user.id, user.role === 'admin']);
-      const drawings = await client.query<{ project_id: string; id: string; name: string; ready: boolean; edits: number; updated_at: Date }>(`
+      const drawings = await client.query<{ project_id: string; id: string; name: string; ready: boolean; edits: number; updated_at: Date; archived: boolean; opened_at: Date | null }>(`
         SELECT drawings.project_id, drawings.id, drawings.name, runs.status = 'success' AS ready, drawings.updated_at,
+          drawings.archived_at IS NOT NULL AS archived, workspace_states.opened_at,
           (SELECT count(*)::int FROM drawing_edits WHERE drawing_id = drawings.id) AS edits
         FROM drawings JOIN runs ON runs.id = drawings.run_id
-        WHERE drawings.project_id = ANY($1) AND runs.status <> 'failure' ORDER BY drawings.updated_at DESC`, [projects.rows.map(project => project.id)]);
+          LEFT JOIN workspace_states ON workspace_states.drawing_id = drawings.id AND workspace_states.user_id = $2
+        WHERE drawings.project_id = ANY($1) AND runs.status <> 'failure' ORDER BY drawings.updated_at DESC`, [projects.rows.map(project => project.id), user.id]);
       return projects.rows.map(project => ({
         ...project,
         access: user.role === 'admin' ? 'owner' : project.access ?? 'viewer',
-        drawings: drawings.rows.filter(drawing => drawing.project_id === project.id).map(({ id, name, ready, edits, updated_at }): DrawingSummary =>
-          ({ id, name, ready, edits, updatedAt: updated_at.toISOString() })),
+        drawings: drawings.rows.filter(drawing => drawing.project_id === project.id).map(({ id, name, ready, edits, updated_at, archived, opened_at }): DrawingSummary =>
+          ({ id, name, ready, edits, archived, updatedAt: updated_at.toISOString(), openedAt: opened_at?.toISOString() ?? null })),
       }));
     });
   }
@@ -139,20 +145,31 @@ export class ProjectStore {
     }
   }
 
-  async create(user: CurrentUser, name: string, visibility: Visibility): Promise<string> {
+  async create(user: CurrentUser, { name, number = '', client: customer = '', location = '', description = '' }: Partial<ProjectDetails> & { name: string }, visibility: Visibility): Promise<string> {
     return this.database.transaction(async client => {
-      const { rows: [{ id }] } = await client.query<{ id: string }>('INSERT INTO projects (name, visibility) VALUES ($1, $2) RETURNING id', [name, visibility]);
+      const { rows: [{ id }] } = await client.query<{ id: string }>(`INSERT INTO projects (name, visibility, number, client, location, description)
+        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [name, visibility, number, customer, location, description]);
       await client.query("INSERT INTO project_members (project_id, user_id, access) VALUES ($1, $2, 'owner')", [id, user.id]);
       await record(client, { userId: user.id, action: 'project-created', projectId: id, details: { name, visibility } });
       return id;
     });
   }
 
-  async change(user: CurrentUser, id: string, changes: { name?: string; visibility?: Visibility }) {
+  async change(user: CurrentUser, id: string, changes: Partial<ProjectDetails> & { visibility?: Visibility }) {
     await this.database.transaction(async client => {
-      await client.query('UPDATE projects SET name = coalesce($2, name), visibility = coalesce($3, visibility), updated_at = now() WHERE id = $1',
-        [id, changes.name ?? null, changes.visibility ?? null]);
+      await client.query(`UPDATE projects SET name = coalesce($2, name), visibility = coalesce($3, visibility), number = coalesce($4, number),
+        client = coalesce($5, client), location = coalesce($6, location), description = coalesce($7, description), updated_at = now() WHERE id = $1`,
+        [id, changes.name, changes.visibility, changes.number, changes.client, changes.location, changes.description]);
       await record(client, { userId: user.id, action: 'project-changed', projectId: id, details: changes });
+    });
+  }
+
+  async archive(user: CurrentUser, id: string, archived: boolean) {
+    await this.database.transaction(async client => {
+      const { rowCount } = await client.query(`UPDATE projects SET archived_at = CASE WHEN $2 THEN coalesce(archived_at, now()) END
+        WHERE id = $1 AND personal_for IS NULL`, [id, archived]);
+      if (!rowCount) throw new Refusal(409, '“My drawings” cannot be archived, because new drawings go there. Archive its drawings instead.');
+      await record(client, { userId: user.id, action: archived ? 'archived' : 'unarchived', projectId: id });
     });
   }
 
