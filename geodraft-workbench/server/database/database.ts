@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
+import { DatabaseUnavailable, Refusal } from '../http/refusal.ts';
 import { problem } from '../http/replies.ts';
 
 const MIGRATIONS = resolve(import.meta.dirname, 'migrations');
@@ -10,8 +11,6 @@ const MIGRATION_LOCK = 7_104_004;
 /** Lost connection, server shutting down or starting. */
 export const isConnectionError = (error: unknown) => /^(08|57P)/.test(String((error as { code?: unknown } | null)?.code ?? ''))
   || (error instanceof Error && error.message.startsWith('Connection terminated'));
-
-export class DatabaseUnavailable extends Error {}
 
 /** PostgreSQL. It connects on first use and brings the schema up to date then, so the server can start before the database. */
 export class Database {
@@ -103,9 +102,10 @@ async function migrate(client: pg.PoolClient) {
   });
 }
 
-/** Say that the database is down, instead of a general server error. */
-export function installDatabaseErrors(app: FastifyInstance) {
+/** Say what is wrong when the database is down, or when a request is refused, instead of a general server error. */
+export function installErrorReplies(app: FastifyInstance) {
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof Refusal) return problem(reply, error.status, error.message);
     if (!(error instanceof DatabaseUnavailable)) throw error;
     request.log.error({ err: error.cause ?? error }, error.message);
     return problem(reply, 503, 'The database is not available. Start it with "pnpm db:start".');

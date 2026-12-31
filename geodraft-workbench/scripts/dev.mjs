@@ -17,10 +17,10 @@ const services = [
   { label: 'Engine', host: engine.hostname, port: Number(engine.port || 80), color: 'green' },
 ];
 
-// Extraction works without the database, so a failure is shown and the rest starts anyway.
+// Nobody can sign in without the database, but it can still be started later.
 if (process.env.GEODRAFT_DRAFT_STORAGE !== 'files'
   && spawnSync(process.execPath, [resolve(import.meta.dirname, 'db.mjs'), 'start'], { stdio: 'inherit' }).status !== 0) {
-  console.log(styleText('yellow', '\n⚠ The database is not running, so drawings cannot be opened or saved.\n'));
+  console.log(styleText('yellow', '\n⚠ The database is not running, so nobody can sign in. Start Docker Desktop, then run: pnpm db:start\n'));
 }
 
 const { result } = concurrently(

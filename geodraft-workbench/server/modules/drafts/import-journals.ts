@@ -6,7 +6,8 @@ import { revisionOf } from '../../../shared/draft/draft-document.ts';
 import { applyTransactions } from '../../../shared/draft/draft-transactions.ts';
 import { isRunId } from '../runs/run-contracts.ts';
 import { journalPath, parseJournal, type Journal } from './draft-journal.ts';
-import { addBase, addDrawing, addEdits, readJournal } from './postgres-draft-store.ts';
+import { addRun, personalProject } from '../projects/project-store.ts';
+import { addBase, addEdits, readJournal } from './postgres-draft-store.ts';
 
 const drawingOf = ({ base, entries }: Journal) => applyTransactions(base, entries.map(({ transaction }) => transaction));
 
@@ -17,9 +18,9 @@ interface ImportLog {
 
 /**
  * Copy drafts from before the database into it. A drawing that is in the database already is left alone, and the files
- * are only read. A draft that cannot be copied is added to `notCopied` and does not hold up the others.
+ * are only read. They go to the given owner. A draft that cannot be copied is added to `notCopied` and does not hold up the others.
  */
-export async function importJournals(client: PoolClient, directory: string, notCopied: Set<string>, log: ImportLog) {
+export async function importJournals(client: PoolClient, directory: string, ownerId: string, notCopied: Set<string>, log: ImportLog) {
   const names = await readdir(directory).catch(error => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
@@ -28,13 +29,16 @@ export async function importJournals(client: PoolClient, directory: string, notC
   for (const name of names) {
     const runId = name.replace(/\.jsonl$/, '');
     if (runId === name || !isRunId(runId)) continue;
-    if ((await client.query('SELECT 1 FROM drawings WHERE id = $1', [runId])).rows.length) continue;
+    if ((await client.query('SELECT 1 FROM drawing_bases WHERE drawing_id = $1', [runId])).rows.length) continue;
     try {
       const journal = parseJournal(await readFile(journalPath(directory, runId), 'utf-8'));
       if (!journal) continue;
       const drawing = drawingOf(journal);
       await inTransaction(client, async () => {
-        await addDrawing(client, runId, new Date(journal.entries[0]?.savedAt ?? Date.now()));
+        await addRun(client, {
+          id: runId, projectId: await personalProject(client, ownerId), createdBy: null, status: 'success',
+          createdAt: new Date(journal.entries[0]?.savedAt ?? Date.now()),
+        });
         await addBase(client, runId, journal.base);
         await client.query('UPDATE drawings SET revision = $2 WHERE id = $1', [runId, revisionOf(journal.base)]);
         await addEdits(client, runId, journal.entries);

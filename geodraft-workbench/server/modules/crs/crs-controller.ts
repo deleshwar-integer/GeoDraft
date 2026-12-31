@@ -15,7 +15,7 @@ const isLonLat = (value: unknown): value is [number, number] =>
  * request never reaches the engine; the engine does the deeper checks (is the code real, does it cover the site).
  */
 export function registerCrsController(app: FastifyInstance, { engine }: CrsControllerDependencies) {
-  app.post('/api/crs/search', (request, reply) => {
+  app.post('/api/crs/search', { config: { access: 'user' } }, (request, reply) => {
     const query = jsonObject(request.body)?.query;
     if (typeof query !== 'string' || query.length > MAX_CRS_QUERY) {
       return problem(reply, 400, `Send { "query": "..." } with up to ${MAX_CRS_QUERY} characters.`);
@@ -23,7 +23,7 @@ export function registerCrsController(app: FastifyInstance, { engine }: CrsContr
     return respondFromEngine(request.log, reply, () => engine.search({ query }));
   });
 
-  app.post('/api/crs/suggest', (request, reply) => {
+  app.post('/api/crs/suggest', { config: { access: 'user' } }, (request, reply) => {
     const body = jsonObject(request.body);
     if (!jsonObject(body?.boundary)) return problem(reply, 400, 'Send the project boundary as { "boundary": { ... } }.');
     const { boundary, unit } = body as { boundary: object; unit?: unknown };
@@ -33,7 +33,7 @@ export function registerCrsController(app: FastifyInstance, { engine }: CrsContr
     return respondFromEngine(request.log, reply, () => engine.suggest({ boundary, ...(unit !== undefined && { unit }) }));
   });
 
-  app.post('/api/crs', (request, reply) => {
+  app.post('/api/crs', { config: { access: 'user' } }, (request, reply) => {
     const body = jsonObject(request.body);
     if (!jsonObject(body?.boundary)) return problem(reply, 400, 'Send the project boundary as { "boundary": { ... } }.');
     const { boundary, base_point: basePoint, cad } = body as { boundary: object; base_point?: unknown; cad?: unknown };

@@ -8,7 +8,7 @@ import type { DraftTransaction } from '../../../shared/draft/draft-transactions.
 import { GEOJSON, type RunArtifactStore } from '../runs/run-contracts.ts';
 import type { DraftStore } from './draft-contracts.ts';
 import { registerDraftController } from './draft-controller.ts';
-import { createTestSchema, testServerUrl } from '../../database/test-database.ts';
+import { addTestRuns, createTestSchema, testServerUrl } from '../../database/test-database.ts';
 import { Database } from '../../database/database.ts';
 import { FileDraftStore } from './file-draft-store.ts';
 import { PostgresDraftStore } from './postgres-draft-store.ts';
@@ -51,7 +51,7 @@ const closeFolder = () => rm(folder, { recursive: true, force: true });
 let schema: Awaited<ReturnType<typeof createTestSchema>>;
 let databases: Database[];
 const connect = () => {
-  const database = new Database(schema.url);
+  const database = new Database(schema.url, async client => { await addTestRuns(RUN)(client); });
   databases.push(database);
   return database;
 };

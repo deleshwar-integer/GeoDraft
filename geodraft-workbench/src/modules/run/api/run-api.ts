@@ -19,6 +19,8 @@ export interface RunInput {
   cad: { target_crs: string; drawing_unit: string };
   /** The CAD base point in WGS84. The engine picks one inside the boundary when this is left out. */
   base_point?: LngLat;
+  /** The project it is saved in. Left out, it goes to the person's own drawings. */
+  projectId?: string;
   /** A saved field scan and the survey points of it to extract with. */
   plat_run?: { run_id: string; field_ids: number[] };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { ChevronLeft, MapPinned, type LucideIcon } from 'lucide-react';
 import { Tooltip } from '../../../shared/ui';
+import { AccountMenu } from '../../../modules/auth';
 import { ThemeToggle } from '../ThemeToggle';
 
 /** The colour of a row's icon tile (`[data-tone]` in tokens.css). */
@@ -135,6 +136,7 @@ export function SidebarNav<T extends string>({ items, active, onSelect }: Sideba
     <div className="sidenav-footer">
       {/* Keyed so the swapped layout cross-fades instead of snapping. */}
       <div className="sidenav-footer-body" key={collapsed ? 'rail' : 'wide'}>
+        <AccountMenu collapsed={collapsed} />
         {!collapsed && <ThemeToggle />}
       </div>
     </div>

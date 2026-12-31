@@ -1,6 +1,6 @@
 import type { FeatureCollection } from 'geojson';
 import type { DraftingObject } from '../../../../shared/draft/draft-document';
-import { ApiError, errorMessage } from '../../../shared/lib/http';
+import { ApiError, apiFetch, errorMessage } from '../../../shared/lib/http';
 
 export type DraftFormat = 'zip' | 'dxf';
 
@@ -21,7 +21,7 @@ export async function exportManualDraft(
   drafting: readonly DraftingObject[] = [],
   allLayers = false,
 ): Promise<ExportedFile> {
-  const response = await fetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft`, {
+  const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ layers, format, ...(drafting.length > 0 && { drafting }), ...(allLayers && { all_layers: true }) }),

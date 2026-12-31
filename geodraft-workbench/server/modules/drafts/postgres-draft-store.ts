@@ -3,8 +3,10 @@ import type { Database } from '../../database/database.ts';
 import { revisionOf, type DraftDocument } from '../../../shared/draft/draft-document.ts';
 import { applyTransactions, DraftConflict, type DraftTransaction } from '../../../shared/draft/draft-transactions.ts';
 import type { RunArtifactStore } from '../runs/run-contracts.ts';
+import { Refusal } from '../../http/refusal.ts';
 import type { DraftStore } from './draft-contracts.ts';
 import type { Journal, JournalEntry } from './draft-journal.ts';
+import { takeLock } from './editing-store.ts';
 import { extractedLines } from './extracted-lines.ts';
 import { checkEditedLines } from './transaction-input.ts';
 
@@ -76,12 +78,14 @@ export class PostgresDraftStore implements DraftStore {
     });
   }
 
-  async save(id: string, transactions: DraftTransaction[]) {
+  async save(id: string, transactions: DraftTransaction[], userId: string | null = null) {
     try {
       const result = await this.database.transaction(async client => {
         this.refuseNotCopied(id);
         const drawing = await this.locked(client, id);
         if (!drawing) return null;
+        const editor = userId && await takeLock(client, id, userId);
+        if (editor) throw new Refusal(423, `${editor.name} is editing this drawing.`);
         const operationIds = transactions.map(({ operationId }) => operationId);
         const known = await client.query<{ operation_id: string }>(
           'SELECT operation_id FROM drawing_edits WHERE drawing_id = $1 AND operation_id = ANY($2)', [id, operationIds]);
@@ -104,7 +108,7 @@ export class PostgresDraftStore implements DraftStore {
         }
         const savedAt = new Date().toISOString();
         const entries = fresh.map(transaction => ({ savedAt, transaction }));
-        await addEdits(client, id, entries);
+        await addEdits(client, id, entries, userId);
         const saved = { document, last: lastOf(entries) };
         fresh.forEach(({ operationId }) => acknowledged.add(operationId));
         return { drawing: saved, reply: answer(saved) };
@@ -118,21 +122,14 @@ export class PostgresDraftStore implements DraftStore {
     }
   }
 
-  /** The drawing, locked until the transaction ends. One that has no edits yet gets its rows here. */
+  /** The drawing, locked until the transaction ends. What it starts from is kept with its first edit. */
   private async locked(client: PoolClient, id: string): Promise<OpenDrawing | null> {
-    const lock = () => client.query<{ run_id: string }>('SELECT run_id FROM drawings WHERE id = $1 FOR UPDATE', [id]);
-    let row = (await lock()).rows[0];
-    const saved = row && await this.saved(client, id);
+    const { rows: [row] } = await client.query<{ run_id: string }>('SELECT run_id FROM drawings WHERE id = $1 FOR UPDATE', [id]);
+    if (!row) return null;
+    const saved = await this.saved(client, id);
     if (saved) return saved;
-    const document = await extractedLines(this.artifacts, row?.run_id ?? id);
+    const document = await extractedLines(this.artifacts, row.run_id);
     if (!document) return null;
-    if (!row) {
-      await addDrawing(client, id, new Date());
-      row = (await lock()).rows[0];
-      // Another request may have added it, and edited it, in the meantime.
-      const added = await this.saved(client, id);
-      if (added) return added;
-    }
     await addBase(client, id, document);
     return { document, last: null };
   }
@@ -161,8 +158,9 @@ export class PostgresDraftStore implements DraftStore {
 
   private async readRevision(client: PoolClient, id: string, revision: number) {
     const { rows: [row] } = await client.query<{ run_id: string }>('SELECT run_id FROM drawings WHERE id = $1', [id]);
+    if (!row) return null;
     const journal = await readJournal(client, id, revision);
-    const base = journal?.base ?? await extractedLines(this.artifacts, row?.run_id ?? id);
+    const base = journal?.base ?? await extractedLines(this.artifacts, row.run_id);
     const entries = journal?.entries ?? [];
     if (!base || revisionOf(base) + entries.length !== revision) return null;
     const last = lastOf(entries);
@@ -206,24 +204,15 @@ export async function readJournal(client: PoolClient, id: string, revision: numb
   return { base: base.rows[0].document, entries: edits.rows.map(entryOf) };
 }
 
-/** The first drawing of a run, in the project for drawings that belong nowhere else. Does nothing when it is there. */
-export async function addDrawing(client: PoolClient, runId: string, createdAt: Date) {
-  await client.query("INSERT INTO projects (name, is_unfiled) VALUES ('Unfiled drawings', true) ON CONFLICT DO NOTHING");
-  await client.query(`INSERT INTO runs (id, project_id, created_at)
-    SELECT $1, id, $2 FROM projects WHERE is_unfiled ON CONFLICT DO NOTHING`, [runId, createdAt]);
-  await client.query(`INSERT INTO drawings (id, project_id, run_id, name, created_at, updated_at)
-    SELECT id, project_id, id, $2, $3, $3 FROM runs WHERE id = $1 ON CONFLICT DO NOTHING`, [runId, `Drawing ${runId.slice(0, 8)}`, createdAt]);
-}
-
 export async function addBase(client: PoolClient, id: string, document: DraftDocument) {
   await client.query('INSERT INTO drawing_bases (drawing_id, revision, document) VALUES ($1, $2, $3)', [id, revisionOf(document), JSON.stringify(document)]);
 }
 
 /** Add edits that were checked against the drawing, and move the drawing on to the last one. */
-export async function addEdits(client: PoolClient, id: string, entries: readonly JournalEntry[]) {
+export async function addEdits(client: PoolClient, id: string, entries: readonly JournalEntry[], userId: string | null = null) {
   for (const { savedAt, transaction: { operationId, operation, baseRevision, tag, changes } } of entries) {
-    await client.query(`INSERT INTO drawing_edits (drawing_id, revision, operation_id, operation, tag, changes, saved_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)`, [id, baseRevision + 1, operationId, operation, tag ?? null, JSON.stringify(changes), savedAt]);
+    await client.query(`INSERT INTO drawing_edits (drawing_id, revision, operation_id, operation, tag, changes, saved_at, user_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [id, baseRevision + 1, operationId, operation, tag ?? null, JSON.stringify(changes), savedAt, userId]);
   }
   const last = entries.at(-1);
   if (last) await client.query('UPDATE drawings SET revision = $2, updated_at = $3 WHERE id = $1', [id, last.transaction.baseRevision + 1, last.savedAt]);

@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
   GEOJSON, isRunId, type ArtifactMetadata, type RunArtifactStore, type RunDownload, type RunReportData,
@@ -90,6 +90,15 @@ export class FileRunArtifacts implements RunArtifactStore {
     } catch {
       return undefined;
     }
+  }
+
+  /** Every run folder there is, and when it was made. */
+  async all(): Promise<{ id: string; createdAt: Date }[]> {
+    const names = await readdir(this.root).catch(error => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    return Promise.all(names.filter(isRunId).map(async id => ({ id, createdAt: (await stat(resolve(this.root, id))).birthtime })));
   }
 
   private async directory(id: string) {

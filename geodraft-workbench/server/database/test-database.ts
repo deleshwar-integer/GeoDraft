@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { loadEnvironment } from '../../scripts/environment.mjs';
 import { databaseUrl } from '../config.ts';
+import { addTestUsers, firstAdmin } from '../modules/auth/people-store.ts';
+import { addRun, personalProject } from '../modules/projects/project-store.ts';
 
 const TEST_DATABASE = 'geodraft_test';
 
@@ -47,4 +49,14 @@ export async function createTestSchema() {
   const url = new URL(testServerUrl!);
   url.searchParams.set('options', `-c search_path=${name}`);
   return { url: url.href, drop: () => run(`DROP SCHEMA ${name} CASCADE`) };
+}
+
+/** A person with a project that holds these runs. Returns the person's id. */
+export function addTestRuns(...runs: string[]) {
+  return async (client: pg.PoolClient) => {
+    await addTestUsers(client);
+    const owner = await firstAdmin(client, 'development');
+    for (const id of runs) await addRun(client, { id, projectId: await personalProject(client, owner), createdBy: owner, createdAt: new Date(), status: 'success' });
+    return owner;
+  };
 }

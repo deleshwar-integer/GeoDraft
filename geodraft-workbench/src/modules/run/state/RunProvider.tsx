@@ -1,6 +1,7 @@
 import type { FeatureCollection } from 'geojson';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getLayerCatalog, getRunReport, getRunStatus, previewParcels, startParcelPreview, getParcelPreview, startRun, type LayerEntry, type RunInput, type ParcelEvent } from '../api/run-api';
+import { useProjects } from '../../projects';
 import { parseProgress, type RunProgress } from '../lib/progress';
 import { regridStatus } from '../lib/regrid-status';
 
@@ -44,6 +45,7 @@ interface OpenRun {
 const RunContext = createContext<RunContextValue | null>(null);
 
 export function RunProvider({ children }: { children: ReactNode }) {
+  const { reload } = useProjects();
   const [open, setOpen] = useState<OpenRun>({ runId: '', catalog: [], downloads: [] });
   const [message, setMessage] = useState<RunMessage>({ text: 'Choose a project boundary to start.', tone: 'info' });
   const [phase, setPhase] = useState<RunPhase>('idle');
@@ -140,13 +142,16 @@ export function RunProvider({ children }: { children: ReactNode }) {
       const run = await getRunStatus(id);
       if (!mounted.current) return;
       if (run.parcel_events) setParcelEvents(run.parcel_events);
-      if (run.status === 'success') return openRun(id);
+      if (run.status === 'success') {
+        void reload();
+        return openRun(id);
+      }
       if (run.status !== 'running') throw new Error(run.report?.error || 'Extraction failed.');
       setMessage({ text: run.parcel_events?.at(-1)?.message || run.log || 'Extraction running…', tone: 'info' });
       setProgress(parseProgress(run.log));
       await new Promise(resolve => setTimeout(resolve, 1200));
     }
-  }, 'extracting'), [guarded, openRun, clearParcelPreview]);
+  }, 'extracting'), [guarded, openRun, clearParcelPreview, reload]);
 
   const value = useMemo(
     () => ({ ...open, message, phase, progress, busy, startExtraction, openSavedRun, parcelPreview, parcelEvents, loadParcelPreview, clearParcelPreview }),

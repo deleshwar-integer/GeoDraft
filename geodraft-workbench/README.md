@@ -2,6 +2,8 @@
 
 A drafting workspace for engineers, built on the sibling `automation_tool` Python engine. The NBC project supplied the workflow, the layer palette and the polyline editing controls. The look is the production HR portal's (`../web`): its design tokens with light and dark themes, collapsible sidebar, page header and form components.
 
+After [signing in](#people-and-projects), **Projects** lists your drawings and the ones shared with you. Open one to continue where you stopped.
+
 The workflow has four steps and a report page, one tab each:
 
 1. **Extract.** Two tabs split the step. **Extraction** holds everything one extraction needs, top to bottom: optionally scan a field GeoPackage first (see [Field measurements](#field-measurements)), give the DA (design area) boundary as corners, a drawing or a GeoJSON file, set the CAD base point and the AutoCAD coordinate system and drawing unit, then run Stage 1 to pull the roads inside it. **Runs** opens a finished run by its ID. See [The Extract tabs](#the-extract-tabs).
@@ -16,12 +18,15 @@ The React app is organised by feature, not by MVC layer. Each feature module own
 
 ```text
 shared/settings/  Which drafting tools are off: the request, the reply and the tools that always stay on
+shared/auth/, shared/projects/  People, roles, access levels and who is editing, as the API sends them
 shared/draft/     What the browser and the server both use for drafts: the document, the edit records and how to apply them
 src/
   app/            App shell: providers, theme, sidebar navigation, page header, tool panel, map workbench, footer, workflow-step hook
   shared/         Code with no feature knowledge: ui/ primitives (portal components), lib/ (geo math, http, cn), types/
   styles/         Tailwind entry (index.css), the portal's design tokens and sidebar styles (tokens.css)
   modules/
+    auth/         Sign-in page, the signed-in person, the message when a session ends
+    projects/     Project list, sharing, the choice of project for a new extraction
     map/          Leaflet map, basemaps, toolbar, useMap
     boundary/     DA boundary (file parsing, drawing on the map, picker) and the CAD base point (fields, map marker, pick on map)
     field/        Field GeoPackage scan: upload and progress, estimated road edges on the map, suggested locations that fill the DA and base point
@@ -33,7 +38,7 @@ src/
     editor/       Editable road lines: pure document model, reducer, undo/redo, snapping index, map tools, handles, draft saving
     smart-drafting/  Drafting step: typed commands, snaps, geometry checks and suggested corrections (docs/smart-drafting)
     export/       Manual-draft export to the engine
-    admin/        Admin step: settings for everyone, one tab for each kind (drafting tools on or off)
+    admin/        Admin step: settings for everyone, one tab for each kind (drafting tools on or off, people)
 ```
 
 Modules depend on each other in one direction only: `map` ← `boundary` ← `field` ← `cad` ← `run` ← `layers` ← `viewport-clip` and `editor` ← `smart-drafting` ← `export` and `admin` ← `app`. State lives in context providers that wrap a reducer or `useState`, so there are no controller classes. The editor's core is plain TypeScript with no React or Leaflet imports and is covered by unit tests: everything in `lib/` except `leaflet-helpers.ts`, plus `state/editor-reducer.ts`, `state/history.ts` and `state/open-draft.ts`. Only the hooks, components, `map/`, `EditorProvider` and `leaflet-helpers` touch React or Leaflet.
@@ -50,7 +55,7 @@ Styling uses Tailwind CSS v4 and the HR portal's design system, so the two produ
 - Tooltips use `Tooltip`, never the `title` attribute. For a button that can be disabled use `Hint`, because a disabled button reports no hover and the tooltip has to hang on a wrapper. Destructive steps use `ConfirmDialog` instead of `window.confirm`.
 - The theme (light, dark or follow the OS) is chosen in the sidebar footer and saved in the browser under `geodraft-theme`. `Ctrl+B` folds the sidebar.
 
-The Fastify server groups files by feature. The runs module owns its controller, response view, and contracts. Its HTTP engine client and local artifact store implement separate interfaces, so either can be replaced without editing the controller. The plats module (field GeoPackage scans) follows the same shape: controller, response view, contracts and an engine client. So do the crs module (catalogue search, suggestions for a boundary, projection preview) and the boundary module (checking a boundary the way an extraction would read it). The drafts module checks and stores the edits of each run (see [Saved drafts](#saved-drafts)). The workbench module serves static files. Code every feature shares lives outside the feature modules, in `server/http/`: the request guard, `EngineClient` (the one HTTP client for the Python engine, with its timeouts) and the reply helpers. `server/app.ts` composes the modules and `server.ts` starts the listener.
+The Fastify server groups files by feature. The runs module owns its controller, response view, and contracts. Its HTTP engine client and local artifact store implement separate interfaces, so either can be replaced without editing the controller. The plats module (field GeoPackage scans) follows the same shape: controller, response view, contracts and an engine client. So do the crs module (catalogue search, suggestions for a boundary, projection preview) and the boundary module (checking a boundary the way an extraction would read it). The drafts module checks and stores the edits of each run (see [Saved drafts](#saved-drafts)). The auth module signs people in and checks every request, and the projects module knows who may open what (see [People and projects](#people-and-projects)). The workbench module serves static files. Code every feature shares lives outside the feature modules, in `server/http/`: the request guard, `EngineClient` (the one HTTP client for the Python engine, with its timeouts) and the reply helpers. `server/app.ts` composes the modules and `server.ts` starts the listener.
 
 ### The Extract tabs
 
@@ -107,9 +112,45 @@ Manual lines go on the `observed_road_edges` layer (CAD layer `OBSERVED_ROAD_EDG
 
 The drawing holds parcels with their house numbers (`PARCEL_ADDRESS_LABELS`), the DA boundary, the ROW, BOC and EOP (edge of pavement, `plat_eoc_edges`) lines with their width measurements, and hand-drawn lines and dimensions. A layer the run does not have is simply absent. The engine's generated BOC curves, modeled edges, centerlines, buildings, points, markers and notes are left out. The list is `DEFAULT_LAYERS` in `automation_tool/engine/cad/layer_export.py`. `"all_layers": true`, the **Include all other layers** box on the Export panel, adds them back, except road surfaces, junctions, road dimensions, drafting points and review flags, which are calculated from the original edges. The package's `manual_draft.json` lists what was left out.
 
+### People and projects
+
+Everyone signs in. A person has one role in the company, and one access level in each project:
+
+| Role | May |
+| --- | --- |
+| Engineer | Create projects, and work in their own projects and the ones shared with them |
+| Admin | Also open every project (recorded once a day), invite and deactivate people, change roles and the drafting tools |
+
+| Access | May |
+| --- | --- |
+| Viewer | Open drawings and export them |
+| Reviewer | Also give feedback on suggested corrections |
+| Editor | Also edit drawings, add references and run extractions into the project |
+| Owner | Also rename and share the project, and take over a drawing someone else is editing |
+
+A project is **Private** (its members only) or **Team** (every engineer can view it). It always has an owner. Extractions go to **My drawings**, a private project of your own, unless you choose another. Drawings from before there was a login belong to the first admin.
+
+One person edits a drawing at a time, and the others see it read-only. It is free again when that person closes it or does nothing for 10 minutes. Editors can ask for it. Saving answers 423 while someone else has it.
+
+**On a developer's PC** the sign-in page offers three test users. The server refuses to start this way when others could reach it.
+
+**For everyone else** people sign in with Microsoft 365. Register GeoDraft in Microsoft Entra as a web application with the redirect address `<GEODRAFT_WEB_ORIGIN>/api/auth/callback`, and set `GEODRAFT_MICROSOFT_TENANT` (the directory ID), `GEODRAFT_MICROSOFT_CLIENT_ID` and `GEODRAFT_MICROSOFT_CLIENT_SECRET`. Then let the first admin in from the server:
+
+```powershell
+pnpm auth:admin name@company.com "Their Name"
+```
+
+That admin invites the others on **Admin → People**. GeoDraft sends no email, so tell them yourself. An invitation is for that Microsoft address and lasts 14 days. The same command helps when no admin can get in.
+
+A session lasts 12 hours and ends at once when a person is deactivated. When it ends during work, sign in again in the message that appears: unsent edits stay in the browser and are saved afterwards.
+
+In code, every route under `/api` states who may use it in `config.access` (`server/modules/auth/access-guard.ts`), and the server does not start when one does not. Runs, files and drawings are looked up through their project, so knowing an ID gives no access. `server/app.test.ts` tries every route as each kind of person. The Python engine has no login: only Fastify may reach it.
+
+Without a database (`GEODRAFT_DRAFT_STORAGE=files`) there is no login, and the server only listens on this PC.
+
 ### Saved drafts
 
-A run has one draft, shared by everyone who opens the run on that server. Nothing is sent while you drag. Half a second after a drop, the browser sends what changed, for example one vertex with its position before and after:
+A run has one draft, for everyone who may open its project. Nothing is sent while you drag. Half a second after a drop, the browser sends what changed, for example one vertex with its position before and after:
 
 ```json
 { "operationId": "1x9f2kq8ab:6", "operation": "translate", "baseRevision": 5, "changes": [
@@ -119,7 +160,7 @@ A run has one draft, shared by everyone who opens the run on that server. Nothin
 - `POST /api/drawings/:id/draft` takes `{ "transactions": [...] }`. The server applies them to the saved drawing and answers with the new `revision` and the `acknowledged` operation IDs. It saves nothing and answers 409 when `baseRevision` or any previous value does not match the saved drawing. An operation sent twice is saved once.
 - `GET /api/drawings/:id/draft` returns `{ revision, savedAt, reverted, document }`. `document` is null until the first edit. `?revision=N` returns the drawing as it was then; revision 0 is what the engine extracted.
 - Undo, redo and **Discard all edits** are edits too. The revision only goes up, so a result worked out on an older drawing can always be recognised (`lib/result-basis.ts`).
-- Edits the server has not acknowledged stay in the browser's local storage under `geodraft:unsent:<run id>:<session>` and are sent again, also after the page was closed.
+- Edits the server has not acknowledged stay in the browser's local storage under `geodraft:unsent@<person>:<run id>:<session>`, for each person apart, and are sent again, also after the page was closed.
 - When the draft was changed in another window, the Edit tab keeps your drawing on screen, stops saving, and asks whether to save your drawing over the other one or to drop your latest edits. It never merges the two by itself.
 - Whole drawings that older versions kept in the browser (`geodraft:draft:<run id>`) become the first saved edit when the run is opened.
 
@@ -167,7 +208,7 @@ On the Drafting step the road tools are at the start of the toolbar above the ma
 
 The settings are in one SQLite file, `automation_tool/output/geodraft_settings.sqlite` (change it with `GEODRAFT_SETTINGS`). Each row of `tool_access` has a `scope`, which is always `all` today. When there are roles, a role is another scope.
 
-There is no sign-in yet: anyone who can open the workbench can open Admin. The switches decide what the workbench offers and are not a security limit, because the draft API does not know which tool made an edit.
+Only admins can open Admin. The switches decide what the workbench offers and are not a security limit, because the draft API does not know which tool made an edit.
 
 ## Develop together
 
@@ -197,13 +238,13 @@ Browser / WebView → HTTPS ingress
 3. **Ingress:** Route `/api/*` to Fastify while keeping the path and original `Host` header. Route web files to the static host. Use one public HTTPS origin, such as `https://geodraft.example.com`, and set `GEODRAFT_WEB_ORIGIN` to that value for Fastify.
 4. **Engine:** Keep Python on its internal listener. Fastify needs HTTP access to the existing engine and read access to its saved runs. Set `GEODRAFT_ENGINE` and `GEODRAFT_RUNS` to the engine URL and shared run directory if the sibling defaults differ. Set `DATABASE_URL` to a PostgreSQL 17 database that you back up: it holds the engineers' edits. Set `GEODRAFT_SETTINGS` to the SQLite file for the [admin settings](#admin-settings), on a disk that is kept and backed up.
 
-Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (default `127.0.0.1:4173`). Set the host to the private service interface if ingress runs on a different machine. Put shared internal deployments behind authenticated ingress. Per-job authorization and durable run orchestration are still pending.
+Fastify uses `GEODRAFT_API_HOST` and `GEODRAFT_API_PORT` for its listener (default `127.0.0.1:4173`). Set the host to the private service interface if ingress runs on a different machine. It starts on such an address only with [Microsoft sign-in](#people-and-projects). Durable run orchestration is still pending.
 
 ## Run the bundled build locally
 
 Start the Python engine with `pnpm dev:engine` in one terminal. In another, run `pnpm build` and `pnpm start`, then open http://127.0.0.1:4173. Fastify serves both the compiled web files and the API in this mode.
 
-Upload a WGS84 GeoJSON boundary or draw one on the map, set the AutoCAD coordinate system and units, then run Stage 1. Or enter a completed run ID.
+Upload a WGS84 GeoJSON boundary or draw one on the map, set the AutoCAD coordinate system and units, then run Stage 1. Or open a drawing from **Projects**.
 
 Under every basemap lies the drawing area (`CadBaseLayer`): a grid at round X and Y of the open run, with the values along the edges and the axes in the corner. Choose **XY grid** in the map options to work on it without a map. It also shows by itself where tiles cannot be loaded. Without a run it shows longitude and latitude, because X and Y come from the run. GRID and SNAP use the same X and Y. Grid lines are drawn as whole screen pixels (`pixelRuns`), so they stay sharp although the axes are turned a little; the size of a square is written in the corner.
 

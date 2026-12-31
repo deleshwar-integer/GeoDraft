@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import { jsonObject } from '../../http/json-body.ts';
+import type { ProjectStore } from '../projects/project-store.ts';
 import { ENGINE_DOWN, engineFileResponse, problem, respondFromEngine } from '../../http/replies.ts';
 import { isRunId, type RunArtifactStore, type RunEngine } from './run-contracts.ts';
 import { artifactResponse, catalogResponse } from './run-view.ts';
@@ -6,39 +8,49 @@ import { artifactResponse, catalogResponse } from './run-view.ts';
 interface RunControllerDependencies {
   engine: RunEngine;
   artifacts: RunArtifactStore;
+  /** Which project a run belongs to. Absent without a database. */
+  records?: ProjectStore;
 }
 
-export function registerRunController(app: FastifyInstance, { engine, artifacts }: RunControllerDependencies) {
-  app.post('/api/parcels/preview/start', (request, reply) => {
+export function registerRunController(app: FastifyInstance, { engine, artifacts, records }: RunControllerDependencies) {
+  app.post('/api/parcels/preview/start', { config: { access: 'user', namesRuns: true, startsTask: 'parcel-preview' } }, (request, reply) => {
     const body = request.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return problem(reply, 400, 'Send a JSON object.');
     if (!engine.startParcelPreview) return problem(reply, 503, 'Restart the Automation Tool to enable live parcel progress.');
     return respondFromEngine(request.log, reply, () => engine.startParcelPreview!(body));
   });
 
-  app.get<{ Params: { id: string } }>('/api/parcels/previews/:id', (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/parcels/previews/:id', { config: { access: 'own-task' } }, (request, reply) => {
     const { id } = request.params;
     if (!isRunId(id)) return problem(reply, 400, 'Invalid parcel preview ID.');
     if (!engine.getParcelPreview) return problem(reply, 503, 'Restart the Automation Tool to enable live parcel progress.');
     return respondFromEngine(request.log, reply, () => engine.getParcelPreview!(id));
   });
 
-  app.post('/api/parcels/preview', (request, reply) => {
+  app.post('/api/parcels/preview', { config: { access: 'user', namesRuns: true } }, (request, reply) => {
     const body = request.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return problem(reply, 400, 'Send a JSON object.');
     if (!engine.previewParcels) return problem(reply, 503, 'Parcel preview is unavailable.');
     return respondFromEngine(request.log, reply, () => engine.previewParcels!(body));
   });
 
-  app.post('/api/runs', (request, reply) => {
+  app.post('/api/runs', { config: { access: 'user', namesRuns: true } }, async (request, reply) => {
     const body = request.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return problem(reply, 400, 'Send a JSON object.');
     }
-    return respondFromEngine(request.log, reply, () => engine.start(body));
+    const { projectId, ...options } = body as Record<string, unknown>;
+    // Checked first, so that nothing is extracted into a project that does not take it.
+    const destination = records && await records.destination(request.user!, projectId);
+    return respondFromEngine(request.log, reply, async () => {
+      const started = await engine.start(options);
+      const id = started.status === 202 && jsonObject(JSON.parse(started.body))?.id;
+      if (destination && typeof id === 'string') await records!.runStarted(request.user!, id, destination);
+      return started;
+    });
   });
 
-  app.post<{ Params: { id: string } }>('/api/runs/:id/manual-draft', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/runs/:id/manual-draft', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id } = request.params;
     if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
     const body = request.body;
@@ -46,27 +58,34 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts 
       return problem(reply, 400, 'Send a JSON object.');
     }
     try {
-      return engineFileResponse(reply, await engine.exportDraft(id, body));
+      const file = await engine.exportDraft(id, body);
+      if (file.status === 200) await records?.recordExport(request.user!, id, (body as { format?: unknown }).format);
+      return engineFileResponse(reply, file);
     } catch (error) {
       request.log.warn({ err: error }, 'Automation engine unavailable');
       return problem(reply, 502, ENGINE_DOWN);
     }
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id', (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/runs/:id', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id } = request.params;
     if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
-    return respondFromEngine(request.log, reply, () => engine.getStatus(id));
+    return respondFromEngine(request.log, reply, async () => {
+      const current = await engine.getStatus(id);
+      const status = current.status === 200 && jsonObject(JSON.parse(current.body))?.status;
+      if (records && (status === 'success' || status === 'failure')) await records.runFinished(id, status);
+      return current;
+    });
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id/layers', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/runs/:id/layers', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id } = request.params;
     const entries = await artifacts.catalog(id);
     if (!entries) return problem(reply, 404, 'Saved run layers are unavailable.');
     return catalogResponse(reply, id, entries);
   });
 
-  app.get<{ Params: { id: string } }>('/api/runs/:id/report', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/runs/:id/report', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id } = request.params;
     if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
     const data = await artifacts.readReport(id);
@@ -74,7 +93,7 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts 
     return reply.send(data);
   });
 
-  app.get<{ Params: { id: string; name: string } }>('/api/runs/:id/files/:name', async (request, reply) => {
+  app.get<{ Params: { id: string; name: string } }>('/api/runs/:id/files/:name', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id, name } = request.params;
     if (name === 'parcel_original.geojson' && engine.parcelOriginal) {
       if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');

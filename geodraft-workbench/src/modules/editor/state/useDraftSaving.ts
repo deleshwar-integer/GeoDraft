@@ -17,6 +17,10 @@ export interface DraftSaving {
   kept: boolean;
   /** Edits from an earlier session are in this browser but fit on no drawing the server has. */
   unusable: boolean;
+  /** Why edits from an earlier session wait in this browser. */
+  held: string | null;
+  /** Show the saved drawing again, after someone else changed it. */
+  refresh(): Promise<void>;
   saveNow(): void;
   /** After a conflict: drop this window's unsent edits and show the saved drawing. */
   takeSaved(): Promise<void>;
@@ -45,6 +49,8 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
   const [urgent, setUrgent] = useState(false);
   const [kept, setKept] = useState(true);
   const [unusable, setUnusable] = useState(false);
+  const [held, setHeld] = useState<string | null>(null);
+  const [opened, setOpened] = useState(0);
   const currentSession = useRef('');
 
   useEffect(() => {
@@ -56,6 +62,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
     setProblem(null);
     setFailures(0);
     setUnusable(false);
+    setHeld(null);
 
     async function open(attempt: number) {
       try {
@@ -65,6 +72,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
         dispatch({ type: 'begin', runId, session: opening, draft: opened.draft, pending: opened.pending });
         setConflict(opened.conflict);
         setUnusable(opened.unusable);
+        setHeld(opened.held);
         setProblem(null);
       } catch (error) {
         if (currentSession.current !== opening) return;
@@ -77,7 +85,7 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
       currentSession.current = '';
       clearTimeout(retry);
     };
-  }, [runId, dispatch]);
+  }, [runId, opened, dispatch]);
 
   useEffect(() => {
     if (openRun) setKept(keepUnsent(openRun, session, pending));
@@ -137,6 +145,17 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
     setConflict(false);
   }), [attempt, session, dispatch]);
 
+  const refresh = useCallback(async () => {
+    // The kept edits may be welcome now, so open the drawing as if for the first time.
+    if (held) return setOpened(count => count + 1);
+    return attempt(async run => {
+      const { document, savedAt, reverted } = await readSavedDraft(run);
+      if (currentSession.current !== session) return;
+      currentSession.current = newSession();
+      dispatch({ type: 'begin', runId: run, session: currentSession.current, draft: document && { doc: document, savedAt: reverted ? null : savedAt } });
+    });
+  }, [attempt, held, session, dispatch]);
+
   const keepMine = useCallback(() => attempt(async run => {
     const document = (await readSavedDraft(run)).document ?? (await readSavedDraft(run, 0)).document;
     if (currentSession.current !== session || !document) return;
@@ -150,6 +169,6 @@ export function useDraftSaving(runId: string, state: EditorState, dispatch: Disp
   }), [attempt, session, dispatch]);
 
   const status = !openRun ? 'opening' : conflict ? 'conflict' : sending ? 'saving' : pending.length ? 'unsaved' : 'saved';
-  return useMemo(() => ({ status, problem, kept, unusable, saveNow, takeSaved, keepMine, revertToExtracted }),
-    [status, problem, kept, unusable, saveNow, takeSaved, keepMine, revertToExtracted]);
+  return useMemo(() => ({ status, problem, kept, unusable, held, refresh, saveNow, takeSaved, keepMine, revertToExtracted }),
+    [status, problem, kept, unusable, held, refresh, saveNow, takeSaved, keepMine, revertToExtracted]);
 }

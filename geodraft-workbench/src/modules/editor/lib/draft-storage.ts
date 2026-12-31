@@ -15,7 +15,11 @@ export interface UnsentEdits {
 }
 
 const UNSENT = 'geodraft:unsent:';
-const unsentKey = (runId: string, session: string) => `${UNSENT}${runId}:${session}`;
+/** Whose edits these are. Several people can use one browser, and nobody may save the edits of another. */
+let person = '';
+export const keepUnsentFor = (userId: string) => { person = userId; };
+const prefix = () => person ? `geodraft:unsent@${person}:` : UNSENT;
+const unsentKey = (runId: string, session: string) => `${prefix()}${runId}:${session}`;
 
 /** Keep a session's unsent edits until the server has them. Returns false when the browser refuses, for example when storage is full. */
 export function keepUnsent(runId: string, session: string, transactions: DraftTransaction[]): boolean {
@@ -29,13 +33,15 @@ export function keepUnsent(runId: string, session: string, transactions: DraftTr
   }
 }
 
-/** The unsent edits of every session, whichever run they belong to. */
+/** This person's unsent edits of every session, whichever run they belong to, and those from before there was a login. */
 export function readUnsent(): UnsentEdits[] {
   try {
-    return Object.keys(localStorage).filter(key => key.startsWith(UNSENT)).flatMap(key => {
+    return Object.keys(localStorage).flatMap(key => {
+      const start = [prefix(), UNSENT].find(text => key.startsWith(text));
+      if (!start) return [];
       const transactions: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
       return Array.isArray(transactions) && transactions.length
-        ? [{ key, runId: key.slice(UNSENT.length).split(':')[0], transactions }] : [];
+        ? [{ key, runId: key.slice(start.length).split(':')[0], transactions }] : [];
     });
   } catch {
     return [];

@@ -10,7 +10,7 @@ interface BoundaryControllerDependencies {
 
 export function registerBoundaryController(app: FastifyInstance, { engine }: BoundaryControllerDependencies) {
   // The engine's upload check takes a file; the browser sends the boundary as JSON, so it is wrapped as one here.
-  app.post('/api/boundary/preview', async (request, reply) => {
+  app.post('/api/boundary/preview', { config: { access: 'user' } }, async (request, reply) => {
     const boundary = jsonObject(request.body)?.boundary;
     if (!jsonObject(boundary)) return problem(reply, 400, 'Send the project boundary as { "boundary": { ... } }.');
     let engineReply;

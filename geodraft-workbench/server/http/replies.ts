@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger, FastifyReply } from 'fastify';
+import { DatabaseUnavailable } from './refusal.ts';
 import type { EngineFile, EngineReply } from './engine-client.ts';
 
 export function problem(reply: FastifyReply, status: number, error: string) {
@@ -23,6 +24,7 @@ export async function respondFromEngine(log: FastifyBaseLogger, reply: FastifyRe
   try {
     response = await request();
   } catch (error) {
+    if (error instanceof DatabaseUnavailable) throw error;
     log.warn({ err: error }, 'Automation engine unavailable');
     return problem(reply, 502, ENGINE_DOWN);
   }

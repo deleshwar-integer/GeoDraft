@@ -33,7 +33,7 @@ export function upstreamStatus(body: Buffer) {
  * the tile address, fetches them. Nothing in a reply tells the browser either.
  */
 export function registerSatelliteController(app: FastifyInstance, { engine }: SatelliteControllerDependencies) {
-  app.get('/api/google-satellite', async (request, reply) => {
+  app.get('/api/google-satellite', { config: { access: 'user' } }, async (request, reply) => {
     try {
       return { available: await engine.available() };
     } catch (error) {
@@ -44,7 +44,7 @@ export function registerSatelliteController(app: FastifyInstance, { engine }: Sa
 
   // Google's Maps JavaScript API runs in the browser, so this key has to reach it. Use a key limited to this site's
   // address (GOOGLE_MAPS_BROWSER_API_KEY in the engine's .env); the tile key never goes through here unless it is the only key.
-  app.get('/api/google-street-view', async (request, reply) => {
+  app.get('/api/google-street-view', { config: { access: 'user' } }, async (request, reply) => {
     try {
       reply.header('cache-control', 'no-store');
       return { key: await engine.streetViewKey() };
@@ -54,7 +54,7 @@ export function registerSatelliteController(app: FastifyInstance, { engine }: Sa
     }
   });
 
-  app.get<{ Params: { z: string; x: string; y: string } }>('/api/google-satellite/tiles/:z/:x/:y', async (request, reply) => {
+  app.get<{ Params: { z: string; x: string; y: string } }>('/api/google-satellite/tiles/:z/:x/:y', { config: { access: 'user' } }, async (request, reply) => {
     const { z, x, y } = request.params;
     const zoom = Number(z);
     const limit = 2 ** zoom;
@@ -80,7 +80,7 @@ export function registerSatelliteController(app: FastifyInstance, { engine }: Sa
     }
   });
 
-  app.get<{ Querystring: Record<string, unknown> }>('/api/google-satellite/viewport', async (request, reply) => {
+  app.get<{ Querystring: Record<string, unknown> }>('/api/google-satellite/viewport', { config: { access: 'user' } }, async (request, reply) => {
     const { zoom: zoomText, ...edges } = request.query;
     const zoom = decimal(zoomText);
     const query = new URLSearchParams();
