@@ -27,6 +27,7 @@ def align_frontages(parcels, row, boundary, tolerance_m=2.0, *, source_parcels=N
         report["reason"] = "No usable ROW lines; original parcel lines retained."
         return parcels.copy(), report
     row_union = unary_union(targets)
+    row_outline = row_union.buffer(.015)  # Slow to build on a large drawing, and the same for every parcel edge.
     roads = (unary_union(road_centerlines.to_crs(crs).geometry) if road_centerlines is not None and not road_centerlines.empty else None)
     originals = {}
     if source_parcels is not None:
@@ -97,7 +98,7 @@ def align_frontages(parcels, row, boundary, tolerance_m=2.0, *, source_parcels=N
                 if candidates:
                     target=min(candidates,key=lambda p:p.distance(point))
                     coords[end]=(target.x,target.y)
-            adjusted=LineString(coords).difference(row_union.buffer(.015)).intersection(area)
+            adjusted=LineString(coords).difference(row_outline).intersection(area)
             output.extend(_lines(adjusted))
         report["removed_frontage_segments"]+=removed
         report["aligned_frontages"]+=int(removed>0)

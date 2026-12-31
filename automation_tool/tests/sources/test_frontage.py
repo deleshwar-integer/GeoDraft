@@ -79,3 +79,20 @@ def test_only_frontage_feature_can_be_removed_completely():
     boundary=gpd.GeoDataFrame(geometry=[box(499980,4699990,500030,4700030)],crs=32616).to_crs(4326)
     result,report=align_frontages(parcels,row,boundary)
     assert result.empty and report['removed_frontage_segments']==1
+
+
+def test_row_outline_is_built_once_for_all_parcels(monkeypatch):
+    # Building it for every edge made the export of a large drawing take longer than the workbench waits.
+    from shapely.geometry.base import BaseGeometry
+    build, built = BaseGeometry.buffer, []
+    def counted(self, distance, *args, **kwargs):
+        if distance == .015: built.append(self)
+        return build(self, distance, *args, **kwargs)
+    monkeypatch.setattr(BaseGeometry, 'buffer', counted)
+    sides=[LineString([(500000+10*n,4700002),(500000+10*n,4700030)]) for n in range(20)]
+    parcels=gpd.GeoDataFrame({'parcel_id':[str(n) for n in range(20)]},geometry=sides,crs=32616).to_crs(4326)
+    row=gpd.GeoDataFrame(geometry=[LineString([(499990,4700000),(500210,4700000)])],crs=32616)
+    boundary=gpd.GeoDataFrame(geometry=[box(499980,4699990,500220,4700040)],crs=32616).to_crs(4326)
+    result,_=align_frontages(parcels,row,boundary)
+    assert len(result)==20
+    assert len(built)==1

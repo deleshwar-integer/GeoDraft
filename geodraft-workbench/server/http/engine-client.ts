@@ -14,6 +14,11 @@ export interface EngineFile {
 /** The engine answers quickly except for work it does while the request waits, such as a field upload. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** The engine was reached, but did not finish in time. */
+export function isTimeout(error: unknown) {
+  return error instanceof Error && error.name === 'TimeoutError';
+}
+
 /** The Python automation engine over HTTP. Every API module that talks to it shares one client. */
 export class EngineClient {
   private readonly baseUrl: URL;

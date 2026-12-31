@@ -1,6 +1,9 @@
 import type { EngineClient } from '../../http/engine-client.ts';
 import type { RunEngine } from './run-contracts.ts';
 
+/** A large drawing takes several seconds, and much longer while the computer is busy. */
+const EXPORT_TIMEOUT_MS = 120_000;
+
 export class HttpRunEngine implements RunEngine {
   private readonly client: EngineClient;
 
@@ -41,6 +44,6 @@ export class HttpRunEngine implements RunEngine {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-    });
+    }, EXPORT_TIMEOUT_MS);
   }
 }
