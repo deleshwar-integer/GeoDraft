@@ -5,6 +5,7 @@ import type { ProjectStore } from '../projects/project-store.ts';
 import { ENGINE_DOWN, engineFileResponse, problem, respondFromEngine } from '../../http/replies.ts';
 import { isRunId, type RunArtifactStore, type RunEngine } from './run-contracts.ts';
 import { artifactResponse, catalogResponse } from './run-view.ts';
+import { isTimeout } from '../../http/engine-client.ts';
 
 interface RunControllerDependencies {
   engine: RunEngine;
@@ -74,6 +75,9 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts,
       return engineFileResponse(reply, file);
     } catch (error) {
       request.log.warn({ err: error }, 'Automation engine unavailable');
+      if (isTimeout(error)) {
+        return problem(reply, 504, 'The export was stopped because it took too long. Your edits are safe. Close other heavy programs, then try again.');
+      }
       return problem(reply, 502, ENGINE_DOWN);
     }
   });
