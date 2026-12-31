@@ -4,7 +4,7 @@ export interface Activity {
   userId: string | null;
   action: 'signed-in' | 'signed-out' | 'invited' | 'invitation-cancelled' | 'person-changed' | 'project-created' | 'project-changed'
     | 'member-changed' | 'admin-access' | 'editing-taken-over' | 'exported'
-    | 'drawing-renamed' | 'drawing-copied' | 'archived' | 'unarchived';
+    | 'drawing-renamed' | 'drawing-copied' | 'archived' | 'unarchived' | 'checkpoint-made' | 'restored';
   projectId?: string;
   drawingId?: string;
   details?: object;

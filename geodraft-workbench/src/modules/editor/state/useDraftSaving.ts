@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { ApiError } from '../../../shared/lib/http';
-import { readSavedDraft, saveTransactions } from '../api/draft-api';
+import { readSavedDraft, restoreDrawing, saveTransactions } from '../api/draft-api';
 import { clearWholeDraft, forgetUnsent, keepUnsent } from '../lib/draft-storage';
+import { revisionOf } from '../../../../shared/draft/draft-document';
 import type { EditorAction, EditorState } from './editor-reducer';
 import { openDraft } from './open-draft';
 
@@ -28,6 +29,12 @@ export interface DraftSaving {
   keepMine(): Promise<void>;
   /** Go back to the lines the engine extracted. */
   revertToExtracted(): Promise<void>;
+  /** Go back to a checkpoint, or to the extracted lines with null. Throws when that is not possible. */
+  restore(checkpoint: string | null): Promise<void>;
+  /** The server is putting an older version back, so an edit made now would be lost. */
+  restoring: boolean;
+  /** The revision of the drawing in this window, with the edits that are not saved yet. */
+  revision: number;
 }
 
 const retryDelay = (failures: number) => Math.min(LONGEST_RETRY_MS, 1000 * 2 ** (failures - 1));
@@ -40,7 +47,7 @@ const isDragging = () => document.body.classList.contains('leaflet-dragging');
  * Opens the saved lines of a drawing and keeps it up to date. Only confirmed edits are sent, as small records of what
  * changed, one request at a time and never during a drag. An edit counts as saved once the server acknowledges it.
  */
-export function useDraftSaving(drawingId: string, state: EditorState, dispatch: Dispatch<EditorAction>): DraftSaving {
+export function useDraftSaving(drawingId: string, state: EditorState, dispatch: Dispatch<EditorAction>, hasCheckpoints: boolean): DraftSaving {
   const { drawingId: openRun, session, pending } = state;
   const [conflict, setConflict] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -51,6 +58,7 @@ export function useDraftSaving(drawingId: string, state: EditorState, dispatch: 
   const [unusable, setUnusable] = useState(false);
   const [held, setHeld] = useState<string | null>(null);
   const [opened, setOpened] = useState(0);
+  const [restoring, setRestoring] = useState(false);
   const currentSession = useRef('');
 
   useEffect(() => {
@@ -145,16 +153,31 @@ export function useDraftSaving(drawingId: string, state: EditorState, dispatch: 
     setConflict(false);
   }), [attempt, session, dispatch]);
 
+  const showSaved = useCallback(async (run: string) => {
+    const { document, savedAt, reverted } = await readSavedDraft(run);
+    if (currentSession.current !== session) return;
+    currentSession.current = newSession();
+    dispatch({ type: 'begin', drawingId: run, session: currentSession.current, draft: document && { doc: document, savedAt: reverted ? null : savedAt } });
+  }, [session, dispatch]);
+
   const refresh = useCallback(async () => {
     // The kept edits may be welcome now, so open the drawing as if for the first time.
     if (held) return setOpened(count => count + 1);
-    return attempt(async run => {
-      const { document, savedAt, reverted } = await readSavedDraft(run);
-      if (currentSession.current !== session) return;
-      currentSession.current = newSession();
-      dispatch({ type: 'begin', drawingId: run, session: currentSession.current, draft: document && { doc: document, savedAt: reverted ? null : savedAt } });
-    });
-  }, [attempt, held, session, dispatch]);
+    return attempt(showSaved);
+  }, [attempt, held, showSaved]);
+
+  const settled = !!openRun && !pending.length && !conflict && !sending;
+  const restore = useCallback(async (checkpoint: string | null) => {
+    if (!settled || !openRun) throw new ApiError('Your latest edits are not saved yet. Try again in a moment.', 409);
+    setRestoring(true);
+    try {
+      const { changed } = await restoreDrawing(openRun, checkpoint);
+      // It is restored even if this fails. The window then notices that it is behind and reads the drawing again.
+      if (changed) await showSaved(openRun).catch(() => {});
+    } finally {
+      setRestoring(false);
+    }
+  }, [settled, openRun, showSaved]);
 
   const keepMine = useCallback(() => attempt(async run => {
     const document = (await readSavedDraft(run)).document ?? (await readSavedDraft(run, 0)).document;
@@ -164,11 +187,13 @@ export function useDraftSaving(drawingId: string, state: EditorState, dispatch: 
   }), [attempt, session, dispatch]);
 
   const revertToExtracted = useCallback(() => attempt(async run => {
+    if (hasCheckpoints) return restore(null);
     const { document } = await readSavedDraft(run, 0);
     if (currentSession.current === session && document) dispatch({ type: 'revert', extracted: document });
-  }), [attempt, session, dispatch]);
+  }), [attempt, hasCheckpoints, restore, session, dispatch]);
 
+  const revision = revisionOf(state.doc);
   const status = !openRun ? 'opening' : conflict ? 'conflict' : sending ? 'saving' : pending.length ? 'unsaved' : 'saved';
-  return useMemo(() => ({ status, problem, kept, unusable, held, refresh, saveNow, takeSaved, keepMine, revertToExtracted }),
-    [status, problem, kept, unusable, held, refresh, saveNow, takeSaved, keepMine, revertToExtracted]);
+  return useMemo(() => ({ status, problem, kept, unusable, held, refresh, saveNow, takeSaved, keepMine, revertToExtracted, restore, restoring, revision }),
+    [status, problem, kept, unusable, held, refresh, saveNow, takeSaved, keepMine, revertToExtracted, restore, restoring, revision]);
 }

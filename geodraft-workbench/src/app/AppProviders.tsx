@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { AuthProvider } from '../modules/auth';
 import { BoundaryProvider } from '../modules/boundary';
 import { CadProvider } from '../modules/cad';
+import { CheckpointsProvider } from '../modules/checkpoints';
 import { EditorProvider } from '../modules/editor';
 import { FieldProvider } from '../modules/field';
 import { LayersProvider } from '../modules/layers';
@@ -19,11 +20,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <CadProvider>
           <RunProvider>
             <LayersProvider>
-              <EditorProvider>
+              <EditorProvider><CheckpointsProvider>
                 <SmartDraftingProvider>
                   <ViewportClipProvider>{children}</ViewportClipProvider>
                 </SmartDraftingProvider>
-              </EditorProvider>
+              </CheckpointsProvider></EditorProvider>
             </LayersProvider>
           </RunProvider>
         </CadProvider>

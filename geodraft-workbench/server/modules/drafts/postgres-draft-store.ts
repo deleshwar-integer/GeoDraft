@@ -124,7 +124,7 @@ export class PostgresDraftStore implements DraftStore {
     }
   }
 
-  /** Make a drawing of its own from the saved state of this one, with all its edits, so that they can still be taken back there. Returns its id. */
+  /** Make a drawing of its own from the saved state of this one, with all its edits and checkpoints, so that they can still be taken back there. Returns its id. */
   async copy(id: string, name: string, userId: string): Promise<string> {
     return this.database.transaction(async client => {
       this.refuseNotCopied(id);
@@ -136,11 +136,24 @@ export class PostgresDraftStore implements DraftStore {
       await client.query('INSERT INTO drawing_bases (drawing_id, revision, document) SELECT $2, revision, document FROM drawing_bases WHERE drawing_id = $1', [id, copy]);
       await client.query(`INSERT INTO drawing_edits (drawing_id, revision, operation_id, operation, tag, changes, saved_at, user_id)
         SELECT $2, revision, operation_id, operation, tag, changes, saved_at, user_id FROM drawing_edits WHERE drawing_id = $1`, [id, copy]);
+      await client.query(`INSERT INTO checkpoints (drawing_id, revision, name, comment, kind, document, user_id, created_at)
+        SELECT $2, revision, name, comment, kind, document, user_id, created_at FROM checkpoints WHERE drawing_id = $1`, [id, copy]);
       await client.query(`INSERT INTO workspace_states (user_id, drawing_id, view) SELECT user_id, $2, view FROM workspace_states
         WHERE drawing_id = $1 AND user_id = $3`, [id, copy, userId]);
       await record(client, { userId, action: 'drawing-copied', projectId, drawingId: copy, details: { from: id, name } });
       return copy;
     });
+  }
+
+  /** The drawing as it is saved, locked until the transaction ends. Null when there is nothing to edit in it. */
+  async lock(client: PoolClient, id: string): Promise<OpenDrawing & { projectId: string } | null> {
+    this.refuseNotCopied(id);
+    const { rows: [row] } = await client.query<{ run_id: string; project_id: string }>('SELECT run_id, project_id FROM drawings WHERE id = $1 FOR UPDATE', [id]);
+    if (!row) return null;
+    const saved = await this.saved(client, id);
+    if (saved) return { ...saved, projectId: row.project_id };
+    const document = await extractedLines(this.artifacts, row.run_id);
+    return document && { document, last: null, projectId: row.project_id };
   }
 
   /** The drawing, locked until the transaction ends. What it starts from is kept with its first edit. */
@@ -177,7 +190,8 @@ export class PostgresDraftStore implements DraftStore {
     return drawing;
   }
 
-  private async readRevision(client: PoolClient, id: string, revision: number) {
+  /** The drawing as it was at a revision, or null when it never had it. */
+  async readRevision(client: PoolClient, id: string, revision: number) {
     const { rows: [row] } = await client.query<{ run_id: string }>('SELECT run_id FROM drawings WHERE id = $1', [id]);
     if (!row) return null;
     const journal = await readJournal(client, id, revision);

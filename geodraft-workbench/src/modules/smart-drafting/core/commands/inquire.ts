@@ -142,6 +142,7 @@ export function* undo(ctx: CommandContext): Run { const label = ctx.host.undo();
 export function* redo(ctx: CommandContext): Run { const label = ctx.host.redo(); ctx.say(label ? `Redone: ${label}` : 'Nothing to redo.'); }
 export function* save(ctx: CommandContext): Run { ctx.say(ctx.host.save() ? 'Edits saved.' : 'There is nothing new to save.'); }
 export function* saveAs(ctx: CommandContext): Run { ctx.say(ctx.host.saveAs() ? 'Name the copy.' : 'This drawing cannot be copied. You need edit access to its project.'); }
+export function* checkpoint(ctx: CommandContext): Run { ctx.say(ctx.host.makeCheckpoint() ? 'Name the checkpoint.' : 'You cannot make a checkpoint here. You need edit access to the project of this drawing.'); }
 export function* open(ctx: CommandContext): Run { ctx.say(ctx.host.openDrawings() ? 'Choose a drawing.' : 'There is no list of drawings on this server.'); }
 export function* analyze(ctx: CommandContext): Run {
   ctx.say(ctx.selection.length ? `Analysing ${ctx.selection.length} selected lines.` : 'Analysing the visible area.');

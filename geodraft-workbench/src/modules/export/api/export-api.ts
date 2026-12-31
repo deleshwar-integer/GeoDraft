@@ -17,12 +17,14 @@ export interface ExportedFile {
 export async function exportManualDraft(
   runId: string,
   drawingId: string,
+  /** The revision of the drawing the lines are from. */
+  revision: number,
   layers: Record<string, FeatureCollection>,
   format: DraftFormat,
   drafting: readonly DraftingObject[] = [],
   allLayers = false,
 ): Promise<ExportedFile> {
-  const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft?drawing=${encodeURIComponent(drawingId)}`, {
+  const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/manual-draft?drawing=${encodeURIComponent(drawingId)}&revision=${revision}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ layers, format, ...(drafting.length > 0 && { drafting }), ...(allLayers && { all_layers: true }) }),

@@ -20,6 +20,8 @@ export interface DrawingSummary {
   archived: boolean;
   /** When the person asking last opened it, or null. */
   openedAt: string | null;
+  /** The latest version to come back to, or null. */
+  checkpoint: { name: string; createdAt: string } | null;
 }
 
 /** What a project is about. Only the name is required. */

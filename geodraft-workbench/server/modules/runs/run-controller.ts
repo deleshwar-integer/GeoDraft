@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { jsonObject } from '../../http/json-body.ts';
+import type { CheckpointStore } from '../drafts/checkpoint-store.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { ENGINE_DOWN, engineFileResponse, problem, respondFromEngine } from '../../http/replies.ts';
 import { isRunId, type RunArtifactStore, type RunEngine } from './run-contracts.ts';
@@ -10,9 +11,11 @@ interface RunControllerDependencies {
   artifacts: RunArtifactStore;
   /** Which project a run belongs to. Absent without a database. */
   records?: ProjectStore;
+  /** Keeps what was exported. Absent without a database. */
+  checkpoints?: CheckpointStore;
 }
 
-export function registerRunController(app: FastifyInstance, { engine, artifacts, records }: RunControllerDependencies) {
+export function registerRunController(app: FastifyInstance, { engine, artifacts, records, checkpoints }: RunControllerDependencies) {
   app.post('/api/parcels/preview/start', { config: { access: 'user', namesRuns: true, startsTask: 'parcel-preview' } }, (request, reply) => {
     const body = request.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return problem(reply, 400, 'Send a JSON object.');
@@ -50,7 +53,7 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts,
     });
   });
 
-  app.post<{ Params: { id: string }; Querystring: { drawing?: string } }>('/api/runs/:id/manual-draft', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
+  app.post<{ Params: { id: string }; Querystring: { drawing?: string; revision?: string } }>('/api/runs/:id/manual-draft', { config: { access: { run: 'viewer' } } }, async (request, reply) => {
     const { id } = request.params;
     if (!isRunId(id)) return problem(reply, 400, 'Invalid run ID.');
     const body = request.body;
@@ -59,7 +62,15 @@ export function registerRunController(app: FastifyInstance, { engine, artifacts,
     }
     try {
       const file = await engine.exportDraft(id, body);
-      if (file.status === 200) await records?.recordExport(request.user!, id, (body as { format?: unknown }).format, request.query.drawing);
+      if (file.status === 200) {
+        const { format } = body as { format?: unknown }, { drawing, revision } = request.query;
+        const exported = await records?.recordExport(request.user!, id, format, drawing);
+        // The file is finished, so the engineer gets it whatever happens to the checkpoint.
+        if (exported && exported === drawing && /^\d{1,9}$/.test(String(revision))) {
+          await checkpoints?.exported(request.user!, exported, Number(revision), String(format))
+            .catch(error => request.log.error({ err: error }, 'The checkpoint of an export was not made'));
+        }
+      }
       return engineFileResponse(reply, file);
     } catch (error) {
       request.log.warn({ err: error }, 'Automation engine unavailable');
